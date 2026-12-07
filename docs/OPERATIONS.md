@@ -1,0 +1,103 @@
+# Operations
+
+This document explains how to run landing-crew, switch from agent-dispatcher, answer decisions, and fix problems. Run each command in the clone, or put `bin/` on your `PATH`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `landing-crew tick` | Runs one tick. The clock job runs this command every 5 minutes. |
+| `landing-crew tick --follow-only` | Sends the answers and follows the open sessions. It reads no signals and starts no session. |
+| `landing-crew status` | Shows the open sessions, the decision cards, and the active units. Add `--all` for every unit, or `--json` for JSON. |
+| `landing-crew decisions` | Shows the open decision cards. |
+| `landing-crew answer <card> <option>` | Answers a decision card. The first characters of the card id are enough. |
+| `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. |
+| `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
+| `landing-crew close-finished` | Closes the finished sessions now. It waits for a running tick. |
+| `landing-crew tail <session> [lines]` | Prints the end of the transcript of one session. |
+| `landing-crew api <call> [json]` | Calls the Engine API, and prints its JSON answer. The panel uses this command. |
+| `landing-crew install` | Loads the clock job. `--check` finds problems and changes nothing. `--print` prints the job. |
+| `landing-crew repair-runtime` | Starts sessions again after you fix the runtime adapter. |
+| `landing-crew import-dispatcher <folder>` | Writes `landing-crew.local.json` from the configuration of an agent-dispatcher clone. |
+
+## Install the clock job
+
+1. Run `bin/landing-crew install --check`. Fix each problem that it shows.
+2. Run `bin/landing-crew install`.
+
+On macOS, the command writes the launchd job `local.landing-crew` to `~/Library/LaunchAgents/`, and loads it. The job runs a tick at once, then every 5 minutes. Its output goes to `logs/clock.log`.
+
+On Linux, the command prints a line for `crontab -e`. On Windows, it prints a Task Scheduler command.
+
+To stop the clock job on macOS, run this command:
+
+```sh
+launchctl bootout gui/$(id -u)/local.landing-crew
+```
+
+To start it again, run `bin/landing-crew install`.
+
+## Load the Orca plugin
+
+The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it yourself. Do not let an agent load or approve it.
+
+1. Run `orca plugin install ~/code/landing-crew/plugin`. Orca shows what the plugin gets, and the command to run with `--approve <fingerprint>`.
+2. Read the list, then run that command.
+3. In the plugin configuration in Orca, set "landing-crew folder" to your clone, for example `~/code/landing-crew`.
+4. If you use `LANDING_CREW_DATA`, set "Data folder" to the same folder.
+5. If Orca does not find Node 24 on its `PATH`, set "Node command" to the full path of `node`.
+
+Open the panel from the right sidebar of Orca.
+
+The guard tests the tool calls of agents in the automations worktree only. If the clock job stops, the rules snapshot gets old after 15 minutes. The guard then denies every call in that worktree, until a tick runs again.
+
+## Switch from agent-dispatcher
+
+Do these steps in this order, so that the two tools never run at the same time:
+
+1. Stop the agent-dispatcher job:
+
+   ```sh
+   launchctl bootout gui/$(id -u)/local.automations
+   ```
+
+2. Wait for its open sessions to finish, or close them in Orca.
+3. In the landing-crew clone, run `npm ci`.
+4. Run `bin/landing-crew import-dispatcher ~/code/agent-dispatcher`. Read the `landing-crew.local.json` that it writes.
+5. Run `bin/landing-crew install --check`, and fix each problem.
+6. Run `bin/landing-crew install`.
+7. Load the Orca plugin, as [Load the Orca plugin](#load-the-orca-plugin) describes.
+
+landing-crew does not read the state of agent-dispatcher. Its first tick records the open merge requests, failed pipelines, and comments as the baseline, and it starts no session. So no event that agent-dispatcher handled starts again.
+
+To go back to agent-dispatcher, stop the landing-crew job, then run `./install.sh` in the agent-dispatcher clone.
+
+## Answer a decision
+
+A step that needs you opens a decision card, and you get a notification. These are the ways to answer:
+
+- In the Landing crew panel in Orca, press the option.
+- In a terminal, run `landing-crew decisions`, then `landing-crew answer <card> <option>`.
+
+The panel runs a follow-only tick at once, so the session gets the answer in a few seconds. An answer from the terminal reaches the session on the next tick.
+
+A card with no answer takes its default after `decisionExpiryMin`. For a step, the default is skip.
+
+## Look at the work
+
+- `landing-crew status` shows the sessions, the cards, and the units that need attention.
+- `logs/landing-crew.log` has one line for each action of the engine.
+- `logs/clock.log` has the output of each tick.
+- `logs/transcripts/` has the transcript of each closed session.
+
+## Fix problems
+
+| Problem | Cause | What to do |
+|---|---|---|
+| The log says "Skipped the tick: another tick or command holds the engine lock". | A tick or command was still running. | Nothing. The next tick runs. A lock from a dead process is removed. |
+| The log says "Skipped the codeHost adapter for this tick". | GitLab did not answer, or `glab` is not logged in. | Run `glab auth status`. The cursor stays, so no signal is lost. |
+| `status` says "Sessions do not start". | The runtime adapter answered in an unknown shape. | Read `logs/landing-crew.log`, fix the adapter or update Orca, then run `landing-crew repair-runtime`. |
+| An agent in the automations worktree gets "the guard snapshot is older than its ttl". | The clock job does not run. | Run `launchctl print gui/$(id -u)/local.landing-crew`, or `landing-crew install` again. |
+| A tick stops with "Stopped: ... in the configuration". | The configuration has an error. | Run `landing-crew install --check`, and fix `landing-crew.local.json`. |
+| A unit stays at `MERGED` with the mark `no production deploy`. | The project has no deploy to `codeHost.prodEnvironment`. | Set the right environment, or ignore the unit. |
+| A step does not start on a merge request. | Your own work or agent is on the branch, or the daily limit is reached. | Run `landing-crew status --all`, and read `logs/landing-crew.log`. |

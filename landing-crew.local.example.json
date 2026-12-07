@@ -1,0 +1,15 @@
+{
+  "codeHost": {
+    "group": "my-group",
+    "root": "~/code/my-group",
+    "botUsername": "review-bot",
+    "botSummaryMarker": "Review summary"
+  },
+  "tracker": {
+    "triageQuery": "project = PROJ AND assignee = currentUser() AND statusCategory != Done"
+  },
+  "automationsWorktree": "~/code/my-group.automations",
+  "skills": {
+    "verify": ""
+  }
+}
