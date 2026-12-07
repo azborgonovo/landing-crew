@@ -1,0 +1,329 @@
+#!/usr/bin/env node
+// The GitLab adapter for the CodeHost and Deploys ports, through `glab`. It turns merge requests,
+// To-Do items, pipelines, discussions and deployments into neutral signals.
+import { exec, Failure, parseJsonStream, serve, utc } from '../shared/io.ts'
+
+interface Options {
+  wants: { review: boolean; rebase: boolean; fix_ci: boolean; comments: boolean; delivery: boolean }
+  bot_username: string
+  bot_summary_marker: string
+  settle_min: number
+  review_min_threads: number
+  rebase_behind_min: number
+  prod_environment: string
+}
+
+interface Cursor {
+  v: 1
+  open: { ref: string; pid: number; iid: number }[]
+  ci_seen: string[]
+  threads_seen: string[]
+  deployed: string[]
+  unavailable: string[]
+}
+
+type Json = Record<string, any>
+
+interface Signal {
+  id: string
+  source: 'gitlab'
+  kind: string
+  refs: string[]
+  actor: string
+  at: string
+  data: Record<string, unknown>
+}
+
+const now = new Date().toISOString()
+const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000
+
+async function api(path: string, paginate = false): Promise<any> {
+  const args = ['api', ...(paginate ? ['--paginate'] : []), path]
+  const r = await exec('glab', args, { timeoutMs: 60_000 })
+  if (r.code !== 0) {
+    const text = `${r.stderr} ${r.stdout}`
+    if (/401|unauthori[sz]ed|token/i.test(text)) throw new Failure('auth', `glab is not logged in: ${text.trim().slice(0, 300)}`)
+    throw new Failure('unavailable', `glab api ${path} failed: ${text.trim().slice(0, 300)}`)
+  }
+  try {
+    if (!paginate) return JSON.parse(r.stdout)
+    return parseJsonStream(r.stdout).flatMap((page) => (Array.isArray(page) ? page : [page]))
+  } catch {
+    throw new Failure('invalid', `glab api ${path} gave no JSON`)
+  }
+}
+
+const enc = (s: string | number) => encodeURIComponent(String(s))
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return 'gitlab'
+  }
+}
+
+/** The project path from an MR URL: `https://<host>/<path>/-/merge_requests/<n>`. */
+const pathOf = (url: string): string => {
+  try {
+    return new URL(url).pathname.replace(/^\//, '').replace(/\/-\/merge_requests\/.*$/, '')
+  } catch {
+    return ''
+  }
+}
+
+function changeOf(mr: Json, mine: boolean): Record<string, unknown> & { ref: string } {
+  const url = String(mr.web_url)
+  const repo = `${hostOf(url)}/${pathOf(url)}`
+  return { ref: `change:${repo}#${mr.iid}`, url, repo, branch: String(mr.source_branch ?? ''), title: String(mr.title ?? ''), mine, draft: !!mr.draft }
+}
+
+class Poll {
+  readonly o: Options
+  readonly cursor: Cursor
+  readonly signals: Signal[] = []
+  me: Json = {}
+  readonly detail = new Map<string, Json>()
+  readonly mergeMethod = new Map<number, string>()
+
+  constructor(o: Options, cursor: Cursor) {
+    this.o = o
+    this.cursor = cursor
+  }
+
+  actor(username: unknown): string {
+    return username && username === this.me.username ? 'self' : String(username ?? '')
+  }
+
+  add(kind: string, id: string, refs: string[], actor: string, at: string, data: Record<string, unknown>): void {
+    this.signals.push({ id: `gitlab:${id}`, source: 'gitlab', kind, refs, actor, at, data })
+  }
+
+  async mrDetail(mr: Json): Promise<Json> {
+    const key = `${mr.project_id}-${mr.iid}`
+    if (!this.detail.has(key)) {
+      this.detail.set(key, await api(`projects/${mr.project_id}/merge_requests/${mr.iid}?include_diverged_commits_count=true`))
+    }
+    return this.detail.get(key)!
+  }
+
+  async behindTarget(mr: Json): Promise<boolean> {
+    if (!this.mergeMethod.has(mr.project_id)) {
+      this.mergeMethod.set(mr.project_id, String((await api(`projects/${mr.project_id}`)).merge_method))
+    }
+    // An ff or rebase_merge project merges an MR only when it is not behind its target.
+    const ffOnly = ['ff', 'rebase_merge'].includes(this.mergeMethod.get(mr.project_id)!)
+    if (!ffOnly && this.o.rebase_behind_min <= 0) return false
+    const min = ffOnly ? 1 : this.o.rebase_behind_min
+    return Number((await this.mrDetail(mr)).diverged_commits_count ?? 0) >= min
+  }
+
+  /** True when people other than the account pushed commits to the branch. */
+  async sharedBranch(mr: Json): Promise<boolean> {
+    const commits: Json[] = await api(`projects/${mr.project_id}/merge_requests/${mr.iid}/commits?per_page=100`, true)
+    const mine = new Set([this.me.email, this.me.public_email, this.me.commit_email, this.me.name].filter(Boolean))
+    return commits.some((c) => !mine.has(c.author_email) && !mine.has(c.author_name))
+  }
+
+  async failedJobs(pid: number, pipeline: number, scriptOnly: boolean): Promise<string[]> {
+    const jobs: Json[] = await api(`projects/${pid}/pipelines/${pipeline}/jobs?scope[]=failed&per_page=100`)
+    return [...new Set(jobs.filter((j) => !j.allow_failure && (!scriptOnly || j.failure_reason === 'script_failure')).map((j) => String(j.name)))].sort()
+  }
+
+  async assigned(): Promise<Json[]> {
+    const mrs: Json[] = await api('merge_requests?scope=assigned_to_me&state=opened&per_page=100', true)
+    const open: Cursor['open'] = []
+    for (const mr of mrs) {
+      const change = changeOf(mr, true)
+      open.push({ ref: change.ref, pid: mr.project_id, iid: mr.iid })
+      this.add('change.opened', `${change.ref}:opened`, [change.ref], this.actor(mr.author?.username), utc(mr.created_at, now), { change })
+    }
+    await this.closed(open)
+    this.cursor.open = open
+    return mrs
+  }
+
+  /** An MR that left the open list without a merge was closed. */
+  async closed(open: Cursor['open']): Promise<void> {
+    const still = new Set(open.map((o) => o.ref))
+    for (const gone of this.cursor.open.filter((o) => !still.has(o.ref))) {
+      const mr: Json = await api(`projects/${gone.pid}/merge_requests/${gone.iid}`)
+      if (mr.state !== 'closed') continue
+      const change = changeOf(mr, true)
+      this.add('change.closed', `${change.ref}:closed`, [change.ref], this.actor(mr.closed_by?.username), utc(mr.closed_at, now), { change })
+    }
+  }
+
+  async rebase(mrs: Json[]): Promise<void> {
+    for (const mr of mrs) {
+      const flagged = mr.detailed_merge_status === 'need_rebase' || mr.has_conflicts === true
+      if (!flagged && !(await this.behindTarget(mr))) continue
+      const change = changeOf(mr, true)
+      const id = `${change.ref}:rebase:${mr.sha}`
+      if (this.cursor.ci_seen.includes(id)) {
+        this.add('change.needs_rebase', id, [change.ref, `commit:${mr.sha}`], 'self', now, { change, sha: mr.sha, shared: false })
+        continue
+      }
+      const shared = await this.sharedBranch(mr)
+      this.cursor.ci_seen.push(id)
+      this.add('change.needs_rebase', id, [change.ref, `commit:${mr.sha}`], 'self', now, { change, sha: mr.sha, shared })
+    }
+  }
+
+  async pipelines(mrs: Json[]): Promise<void> {
+    const targetFailures = new Map<string, string[]>()
+    for (const mr of mrs) {
+      const detail = await this.mrDetail(mr)
+      const pipeline = detail.head_pipeline
+      if (pipeline?.status !== 'failed') continue
+      const change = changeOf(mr, true)
+      const id = `${change.ref}:ci:${pipeline.id}`
+      if (this.cursor.ci_seen.includes(id)) continue
+      const failed = await this.failedJobs(mr.project_id, pipeline.id, true)
+      let cause = 'none'
+      if (failed.length) {
+        const target = String(detail.target_branch)
+        const key = `${mr.project_id}:${target}`
+        if (!targetFailures.has(key)) {
+          const base: Json[] = await api(`projects/${mr.project_id}/pipelines?ref=${enc(target)}&scope=finished&per_page=1`)
+          targetFailures.set(key, base[0] ? await this.failedJobs(mr.project_id, base[0].id, false) : [])
+        }
+        // A failure is shared when the latest finished pipeline of the target fails the same jobs.
+        const shared = failed.every((job) => targetFailures.get(key)!.includes(job))
+        cause = shared ? 'shared' : 'own'
+      }
+      this.cursor.ci_seen.push(id)
+      this.add('ci.failed', id, [change.ref, `pipeline:${repoKey(change)}/${pipeline.id}`, `commit:${pipeline.sha}`],
+        this.actor(pipeline.user?.username), utc(pipeline.updated_at, now),
+        { change, pipeline: pipeline.id, sha: pipeline.sha, failed_jobs: failed, cause })
+    }
+  }
+
+  async comments(mrs: Json[]): Promise<void> {
+    const me = String(this.me.username)
+    const settleMs = this.o.settle_min * 60_000
+    const quiet = (at: string) => Date.now() - Date.parse(at) > settleMs
+    const byKey = new Map(mrs.map((mr) => [`${mr.project_id}-${mr.iid}`, mr]))
+    const unresolved = new Map<string, number>()
+    const discussionsOf = async (mr: Json): Promise<Json[]> =>
+      api(`projects/${mr.project_id}/merge_requests/${mr.iid}/discussions?per_page=100`, true)
+
+    for (const mr of mrs.filter((m) => !m.draft)) {
+      const threads = await discussionsOf(mr)
+      const change = changeOf(mr, true)
+      const open = threads.filter((t) => t.notes?.[0]?.resolvable && !t.notes[0].resolved)
+      unresolved.set(change.ref, open.length)
+      const notes: Json[] = threads.flatMap((t) => (t.notes ?? []).filter((n: Json) => !n.system))
+      const bot = this.o.bot_username
+      const botNotes = bot ? notes.filter((n) => n.author?.username === bot) : []
+      const marker = this.o.bot_summary_marker
+      const summaries = marker ? botNotes.filter((n) => String(n.body ?? '').startsWith(marker)) : []
+      const summary = summaries.sort((a, b) => Date.parse(a.updated_at) - Date.parse(b.updated_at)).at(-1)
+      if (summary && quiet(summary.updated_at)) {
+        this.add('review.submitted', `${change.ref}:bot-${summary.id}-${summary.updated_at}`, [change.ref], bot, utc(summary.updated_at, now),
+          { change, reason: 'bot', threads: open.length })
+      }
+      if (botNotes.length && !summaries.length && botNotes.every((n) => quiet(n.updated_at))) {
+        this.add('review.bot_unmatched', `${change.ref}:bot-unmatched`, [change.ref], bot, now, { change })
+      }
+      // The bot and people who post comments one by one never submit a review, so their threads count.
+      const fresh = open.map((t) => t.notes[0]).filter((n: Json) =>
+        n.author?.username !== bot && n.author?.username !== me && !this.cursor.threads_seen.includes(String(n.id)))
+      const byAuthor = new Map<string, Json[]>()
+      for (const n of fresh) byAuthor.set(n.author.username, [...(byAuthor.get(n.author.username) ?? []), n])
+      for (const [author, list] of byAuthor) {
+        if (list.length < this.o.review_min_threads) continue
+        const last = notes.filter((n) => n.author?.username === author).map((n) => String(n.created_at)).sort().at(-1)!
+        if (!quiet(last)) continue
+        const ids = list.map((n) => String(n.id))
+        this.cursor.threads_seen.push(...ids)
+        this.add('review.submitted', `${change.ref}:threads-${ids.join(',')}`, [change.ref], author, utc(last, now),
+          { change, reason: 'threads', threads: open.length, thread_count: ids.length })
+      }
+    }
+
+    const todos: Json[] = await api('todos?action=review_submitted&state=pending&type=MergeRequest', true)
+    for (const todo of todos) {
+      const target = todo.target ?? {}
+      if (target.state !== 'opened' || target.draft || !(target.assignees ?? []).some((a: Json) => a.username === me)) continue
+      const mr = byKey.get(`${todo.project?.id}-${target.iid}`) ?? { ...target, project_id: todo.project?.id, web_url: todo.target_url }
+      const change = changeOf(mr, true)
+      this.add('review.submitted', `todo-${todo.id}`, [change.ref], this.actor(todo.author?.username), utc(todo.created_at, now),
+        { change, reason: 'review', threads: unresolved.get(change.ref) ?? 0 })
+    }
+  }
+
+  async reviewRequests(): Promise<void> {
+    const todos: Json[] = await api('todos?action=review_requested&state=pending&type=MergeRequest', true)
+    for (const todo of todos) {
+      const target = todo.target ?? {}
+      // A draft gets no signal yet, so its review starts on the first poll after it is ready.
+      if (target.state !== 'opened' || target.draft) continue
+      const change = changeOf({ ...target, web_url: todo.target_url }, false)
+      this.add('review.requested', `todo-${todo.id}`, [change.ref], this.actor(todo.author?.username), utc(todo.created_at, now), { change })
+    }
+  }
+
+  async delivery(): Promise<void> {
+    const since = new Date(Date.now() - SEVEN_DAYS_MS).toISOString()
+    const merged: Json[] = await api(`merge_requests?scope=assigned_to_me&state=merged&updated_after=${enc(since)}&per_page=100`, true)
+    const deploys = new Map<number, Json | null>()
+    const window = new Set<string>()
+    for (const mr of merged.filter((m) => m.merged_at)) {
+      const change = changeOf(mr, true)
+      window.add(change.ref)
+      const sha = [mr.merge_commit_sha, mr.squash_commit_sha, mr.sha].find((s) => s)
+      this.add('change.merged', `${change.ref}:merged`, [change.ref, `commit:${sha}`], this.actor(mr.merged_by?.username), utc(mr.merged_at, now),
+        { change, sha, merged_at: utc(mr.merged_at, now) })
+      if (this.cursor.deployed.includes(change.ref) || this.cursor.unavailable.includes(change.ref)) continue
+      if (!deploys.has(mr.project_id)) {
+        const list: Json[] = await api(`projects/${mr.project_id}/deployments?environment=${enc(this.o.prod_environment)}&status=success&order_by=finished_at&sort=desc&per_page=1`)
+        deploys.set(mr.project_id, list[0] ?? null)
+      }
+      const deploy = deploys.get(mr.project_id)
+      if (!deploy) {
+        this.cursor.unavailable.push(change.ref)
+        this.add('deploy.unavailable', `${change.ref}:no-deploy`, [change.ref], 'self', now,
+          { change, env: this.o.prod_environment, reason: `the project has no deploy to ${this.o.prod_environment}` })
+        continue
+      }
+      // A deploy contains the MR when the merged commit is an ancestor of the deployed commit.
+      const base: Json = await api(`projects/${mr.project_id}/repository/merge_base?refs[]=${sha}&refs[]=${deploy.sha}`)
+      if (base.id !== sha) continue
+      this.cursor.deployed.push(change.ref)
+      const deployRef = `deploy:${this.o.prod_environment}@${deploy.sha}`
+      this.add('deploy.succeeded', `${change.ref}:${deployRef}`, [change.ref, deployRef], this.actor(deploy.user?.username),
+        utc(deploy.deployable?.finished_at ?? deploy.updated_at, now), { change, env: this.o.prod_environment, sha: deploy.sha })
+    }
+    this.cursor.deployed = this.cursor.deployed.filter((r) => window.has(r))
+    this.cursor.unavailable = this.cursor.unavailable.filter((r) => window.has(r))
+  }
+}
+
+const repoKey = (change: Record<string, unknown>): string => String(change.repo ?? '')
+
+async function poll(options: Options, since: unknown): Promise<unknown> {
+  const cursor: Cursor = since && (since as Cursor).v === 1
+    ? (since as Cursor)
+    : { v: 1, open: [], ci_seen: [], threads_seen: [], deployed: [], unavailable: [] }
+  const p = new Poll(options, cursor)
+  p.me = await api('user')
+  if (options.wants.rebase || options.wants.fix_ci || options.wants.comments || options.wants.delivery) {
+    const mrs = await p.assigned()
+    if (options.wants.rebase) await p.rebase(mrs)
+    if (options.wants.fix_ci) await p.pipelines(mrs)
+    if (options.wants.comments) await p.comments(mrs)
+    // Keep only the keys of MRs that are still open, so the cursor does not grow without end.
+    const open = cursor.open.map((o) => o.ref)
+    cursor.ci_seen = cursor.ci_seen.filter((k) => open.some((r) => k.startsWith(`${r}:`)))
+    cursor.threads_seen = cursor.threads_seen.slice(-2000)
+  }
+  if (options.wants.review) await p.reviewRequests()
+  if (options.wants.delivery) await p.delivery()
+  return { cursor, signals: p.signals }
+}
+
+await serve(async (request) => {
+  if (request.op !== 'poll') throw new Failure('invalid', `unknown op ${String(request.op)}`)
+  return poll(request.options as Options, request.since_cursor)
+})

@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+# Written by the engine at run time.
+state/
+logs/
+# Your GitLab group, bot, Jira and path values.
+landing-crew.local.json
+.claude/settings.local.json
+plugin/.orca/

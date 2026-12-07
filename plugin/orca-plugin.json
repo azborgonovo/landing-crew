@@ -1,0 +1,58 @@
+{
+  "manifestVersion": 2,
+  "id": "landing-crew",
+  "name": "Landing crew",
+  "version": "0.1.0",
+  "description": "The guard and the decision inbox of the landing-crew delivery controller.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "hooks": [
+      {
+        "event": "agent.tool.before",
+        "onError": "deny"
+      }
+    ],
+    "panels": [
+      {
+        "id": "landing-crew-inbox",
+        "title": "Landing crew",
+        "icon": "rocket",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "clone",
+        "title": "landing-crew folder",
+        "description": "The landing-crew clone. Empty means the clone that holds this plugin.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "dataDir",
+        "title": "Data folder",
+        "description": "The folder that holds state/. Empty means the landing-crew folder.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "node",
+        "title": "Node command",
+        "description": "The Node 24 or newer that runs the landing-crew command.",
+        "type": "string",
+        "default": "node"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

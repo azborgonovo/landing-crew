@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type Verdict } from '../src/core/index.ts'
+import { dispatch, readLeases, type DispatchConfig } from '../src/dispatch/index.ts'
+import { at, change, dispatchConfig, FakeRuntime, recv, runFinished, runStarted } from './helpers.ts'
+
+const c = change()
+
+function intent(kind: string, over: Partial<Intent> = {}): Intent {
+  const signals = over.signals ?? [`sig-${kind}`]
+  return {
+    id: stableId('intent', kind, over.unit ?? c.ref, ...signals), kind, unit: c.ref, repo: c.repo, url: c.url,
+    refs: [c.ref, `branch:${c.repo}@${c.branch}`], signals, caused_by: null, reason: `${kind} reason`, ...over
+  }
+}
+
+const act = (intents: Intent[], level: Verdict['level'] = 'act_and_report'): Verdict[] =>
+  intents.map((i) => ({ intent_id: i.id, level }))
+
+async function run(o: {
+  intents?: Intent[]; verdicts?: Verdict[]; events?: Envelope[]; now?: Instant; config?: Partial<DispatchConfig>
+  runtime?: FakeRuntime | null; followOnly?: boolean
+}) {
+  const runtime = o.runtime === undefined ? new FakeRuntime() : o.runtime
+  const logs: string[] = []
+  const transcripts: string[] = []
+  const intents = o.intents ?? []
+  const out = await dispatch({
+    verdicts: o.verdicts ?? act(intents), intents, events: o.events ?? [], now: o.now ?? at(0),
+    config: dispatchConfig(o.config), runtime, log: (l) => logs.push(l), saveTranscript: (name) => transcripts.push(name),
+    followOnly: o.followOnly ?? false
+  })
+  return { out, runtime, logs, transcripts, types: out.map((e) => e.type) }
+}
+
+const lease = (out: Envelope[]) => (out.find((e) => e.type === 'run.started')!.payload as { lease: string }).lease
+
+describe('Dispatch unit tests', () => {
+  test('one_lease_per_unit', async () => {
+    const events = [runStarted('l1', c.ref, ['rebase'], [])]
+    const r = await run({ intents: [intent('fix-ci')], events })
+    assert.equal(r.runtime!.ops('start').length, 0)
+  })
+
+  test('skip_dirty_branch', async () => {
+    const dirty = recv('workspace.dirty', { reason: 'uncommitted changes' }, { refs: [`branch:${c.repo}@${c.branch}`] })
+    const r = await run({ intents: [intent('rebase')], events: [dirty] })
+    assert.equal(r.runtime!.ops('start').length, 0)
+    assert.deepEqual(r.types, ['intent.blocked'])
+    const later = await run({ intents: [intent('rebase')], events: [dirty, ...r.out], now: at(31) })
+    assert.ok(later.types.includes('intent.blocked_notified'))
+  })
+
+  test('lease_released_after_idle', async () => {
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1))]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    const early = await run({ events, now: at(20), runtime })
+    assert.deepEqual(early.types, [])
+    const late = await run({ events, now: at(32), runtime })
+    assert.deepEqual(late.types, ['lease.released'])
+    assert.equal(late.transcripts.length, 1)
+    assert.equal(runtime.ops('stop').length, 1)
+  })
+
+  test('daily_limit_holds', async () => {
+    const day = [1, 2].flatMap((n) => [runStarted(`l${n}`, c.ref, ['fix-ci'], [], { url: c.url, at: at(n) }),
+      envelope('lease.released', at(n), [`lease:l${n}`], { lease: `l${n}`, reason: 'finished' })])
+    const r = await run({ intents: [intent('fix-ci')], events: day, now: at(10) })
+    assert.equal(r.runtime!.ops('start').length, 0)
+    assert.ok(r.types.includes('intent.skipped'))
+  })
+
+  test('no_runtime_waits_ready', async () => {
+    const r = await run({ intents: [intent('rebase')], runtime: null })
+    assert.deepEqual(r.out, [])
+  })
+
+  test('skill_from_configuration', async () => {
+    const r = await run({ intents: [intent('rebase')], config: { skills: { rebase: '/my-rebase {url} now' } } })
+    const spec = (r.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec
+    assert.match(spec, new RegExp(`^/my-rebase ${c.url} now`))
+  })
+
+  test('chained kinds share one session in order', async () => {
+    const r = await run({ intents: [intent('fix-ci'), intent('rebase')] })
+    const spec = (r.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec
+    assert.match(spec, /^Run `\/update-branch .*`, then run `\/fix-failing-pipeline .*`\./)
+  })
+
+  test('review_runs_bare', async () => {
+    const review = intent('review', { unit: `review:${c.ref}` })
+    const r = await run({ intents: [review] })
+    assert.equal((r.runtime!.ops('start')[0]!.args[0] as { mode: string }).mode, 'bare')
+  })
+
+  test('unmapped_intent_not_started', async () => {
+    const r = await run({ intents: [intent('teleport')] })
+    assert.equal(r.runtime!.ops('start').length, 0)
+    assert.match(r.logs[0]!, /No skill command for the intent kind teleport/)
+  })
+
+  test('propose_verdict_starts_nothing', async () => {
+    const i = intent('rebase')
+    const r = await run({ intents: [i], verdicts: act([i], 'propose') })
+    assert.equal(r.runtime!.ops('start').length, 0)
+  })
+
+  test('max_running_holds', async () => {
+    const units = [1, 2].map((n) => change({ n, repo: `gitlab.example/g/r${n}` }))
+    const events = units.map((u, n) => runStarted(`l${n}`, u.ref, ['rebase'], []))
+    const r = await run({ intents: [intent('rebase')], events, config: { maxRunning: 2 } })
+    assert.equal(r.runtime!.ops('start').length, 0)
+  })
+})
+
+describe('Dispatch contract tests', () => {
+  test('runtime_answers_map_to_events', async () => {
+    const base = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const cases: [Parameters<FakeRuntime['polls']['set']>[1], string[]][] = [
+      [{ state: 'working' }, []],
+      [{ state: 'stopped' }, ['run.stopped', 'lease.released']],
+      [{ state: 'unknown' }, ['run.unknown']],
+      [{ state: 'done', outcome: 'failed', evidence: 'tests fail' }, ['run.finished', 'notice.requested']],
+      [{ state: 'needs_input', question: { id: 'q1', text: 'Push?', message: { question: 'Push?', options: ['no', 'yes'], default: 'no' } } }, ['run.needs_input']]
+    ]
+    for (const [poll, types] of cases) {
+      const runtime = new FakeRuntime()
+      runtime.polls.set('h-l1', poll)
+      assert.deepEqual((await run({ events: base, runtime })).types, types, poll.state)
+    }
+  })
+
+  test('a question with one option is sent back for options', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'q1', text: 'Ok?', message: { question: 'Ok?', options: ['yes'], default: 'yes' } } })
+    const r = await run({ events: [runStarted('l1', c.ref, ['fix-ci'], [])], runtime })
+    assert.deepEqual(r.types, ['run.needs_input', 'run.reply_sent'])
+    assert.match(runtime.ops('send')[0]!.args[1] as string, /2 or 3 options/)
+  })
+
+  test('an answer in an unknown shape stops all starts', async () => {
+    const runtime = new FakeRuntime()
+    runtime.startError = new AdapterError('invalid', 'no handle')
+    const r = await run({ intents: [intent('rebase')], runtime })
+    assert.ok(r.types.includes('runtime.broken'))
+    assert.equal(readLeases(r.out).runtimeBroken !== null, true)
+  })
+})
+
+describe('Dispatch boundary tests', () => {
+  test('unknown_runtime_state_holds_lease', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'unknown' })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    const later = await run({ events: [...events, ...first.out], runtime, now: at(120), intents: [intent('rebase')] })
+    assert.ok(!later.types.includes('lease.released'))
+    assert.equal(runtime.ops('start').length, 0)
+    assert.ok(later.types.includes('run.notified'))
+  })
+
+  test('answer_sent_to_run', async () => {
+    const card = { id: 'card-1', source: 'run', lease: 'l1', question_id: 'msg_1' }
+    const events = [runStarted('l1', c.ref, ['fix-ci'], []),
+      envelope('decision.opened', at(1), [], { card: { ...card, question: 'Push?', options: ['no', 'yes'], default: 'no' } }),
+      envelope('decision.answered', at(2), [], { id: 'card-1', option: 'yes', by: 'you' })]
+    const r = await run({ events, now: at(3) })
+    assert.deepEqual(r.runtime!.ops('send')[0]!.args, ['h-l1', 'yes', 'msg_1'])
+    const again = await run({ events: [...events, ...r.out], now: at(4) })
+    assert.equal(again.runtime!.ops('send').length, 0)
+  })
+
+  test('follow_only_starts_nothing', async () => {
+    const r = await run({ intents: [intent('rebase')], followOnly: true })
+    assert.equal(r.runtime!.ops('start').length, 0)
+  })
+})
+
+describe('Dispatch behavior tests', () => {
+  test('fix_ci_run_end_to_end', async () => {
+    const runtime = new FakeRuntime()
+    const i = intent('fix-ci')
+    const started = await run({ intents: [i], runtime })
+    assert.equal(started.types[0], 'run.started')
+    const id = lease(started.out)
+    const handle = (started.out[0]!.payload as { handle: string }).handle
+    let events = [...started.out]
+    runtime.polls.set(handle, { state: 'done', outcome: 'succeeded', evidence: 'pipeline green' })
+    const finished = await run({ events, runtime, now: at(10) })
+    assert.deepEqual(finished.types, ['run.finished', 'notice.requested'])
+    events = [...events, ...finished.out]
+    const closed = await run({ events, runtime, now: at(41) })
+    assert.deepEqual(closed.types, ['lease.released'])
+    assert.equal(readLeases([...events, ...closed.out]).open.has(id), false)
+  })
+})

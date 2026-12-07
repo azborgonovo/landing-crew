@@ -1,0 +1,9 @@
+#!/usr/bin/env node
+import { main } from '../src/cli/index.ts'
+
+try {
+  process.exitCode = await main(process.argv.slice(2))
+} catch (err) {
+  process.stderr.write(`${new Date().toISOString()} ${err instanceof Error ? err.message : String(err)}\n`)
+  process.exitCode = 1
+}

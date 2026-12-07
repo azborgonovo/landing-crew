@@ -1,0 +1,85 @@
+// The one interface for every client: the CLI, status, and the inbox panel. It reads only
+// projections, so it answers at once, and it writes only through the Store, under its lock.
+import { envelope, type DecisionCard, type Envelope, type RunView, type UnitView } from '../core/index.ts'
+import { openCards } from '../autonomy/index.ts'
+import { LAST_TICK, type Store } from '../store/index.ts'
+
+export type ApiAnswer = { ok: true; [key: string]: unknown } | { ok: false; error: string }
+
+export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'repair_runtime'] as const
+export type Call = (typeof CALLS)[number]
+
+export const PROJECTIONS = { units: 'units', cards: 'cards', runs: 'runs', health: 'health' } as const
+
+export interface Health {
+  runtime_broken: string | null
+}
+
+/** The default lists show units with a next step, units in review or in trouble, and stuck units. */
+const active = (u: UnitView): boolean =>
+  u.next_intent !== null || u.stuck_since !== null || u.paused || ['IN_REVIEW', 'VERIFYING', 'REGRESSED'].includes(u.state)
+
+const fail = (error: string): ApiAnswer => ({ ok: false, error })
+
+export async function callApi(store: Store, call: string, args: Record<string, unknown> = {}): Promise<ApiAnswer> {
+  switch (call) {
+    case 'list_units': {
+      const units = store.projection<UnitView[]>(PROJECTIONS.units)
+      return { ok: true, units: args.all ? units : units.filter(active) }
+    }
+    case 'list_decisions':
+      return { ok: true, decisions: store.projection<DecisionCard[]>(PROJECTIONS.cards) }
+    case 'list_runs':
+      return { ok: true, runs: store.projection<RunView[]>(PROJECTIONS.runs) }
+    case 'status':
+      return {
+        ok: true,
+        units: store.projection<UnitView[]>(PROJECTIONS.units).filter(active),
+        decisions: store.projection<DecisionCard[]>(PROJECTIONS.cards),
+        runs: store.projection<RunView[]>(PROJECTIONS.runs),
+        health: store.projection<Health>(PROJECTIONS.health),
+        last_tick: store.getMeta<string>(LAST_TICK) ?? null
+      }
+    case 'answer': {
+      const id = String(args.id ?? '')
+      const option = String(args.option ?? '')
+      return write(store, (events) => {
+        const card = openCards(events).find((c) => c.id === id)
+        if (!card) return fail(`no open decision ${id}: it has an answer, it expired, or it does not exist`)
+        if (!card.options.includes(option)) return fail(`option ${option} is not one of ${card.options.join(', ')}`)
+        return envelope('decision.answered', new Date().toISOString(), [], { id, option, by: String(args.by ?? 'you') })
+      })
+    }
+    case 'pause':
+    case 'resume': {
+      const unit = String(args.unit ?? '')
+      return write(store, () => {
+        if (!store.projection<UnitView[]>(PROJECTIONS.units).some((u) => u.id === unit)) return fail(`no unit ${unit}`)
+        return envelope(call === 'pause' ? 'unit.paused' : 'unit.resumed', new Date().toISOString(), [], { unit })
+      })
+    }
+    case 'stop': {
+      const lease = String(args.lease ?? '')
+      return write(store, () => {
+        if (!store.projection<RunView[]>(PROJECTIONS.runs).some((r) => r.lease === lease)) return fail(`no open run ${lease}`)
+        return envelope('run.stop_requested', new Date().toISOString(), [], { lease })
+      })
+    }
+    case 'repair_runtime':
+      return write(store, () => envelope('runtime.repaired', new Date().toISOString(), [], {}))
+    default:
+      return fail(`unknown call ${call}. Calls: ${CALLS.join(', ')}`)
+  }
+}
+
+/** Appends the event that `make` returns under the lock, then refreshes the projections. */
+async function write(store: Store, make: (events: Envelope[]) => Envelope | ApiAnswer): Promise<ApiAnswer> {
+  return store.withLock(() => {
+    const events = store.read()
+    const made = make(events)
+    if ('ok' in made) return made
+    store.append([made])
+    store.saveProjections([...events, made])
+    return { ok: true, event: made.type }
+  }, 30_000)
+}

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import { describe, test } from 'node:test'
+import { callApi, CALLS } from '../src/api/index.ts'
+import { judge } from '../src/autonomy/index.ts'
+import { defaults } from '../src/config/index.ts'
+import { checkCard, checkUnitView, stableId, type Envelope, type Intent } from '../src/core/index.ts'
+import { Store } from '../src/store/index.ts'
+import { registerProjections } from '../src/wiring/index.ts'
+import { at, change, policy, recv, runStarted, tempDir } from './helpers.ts'
+
+const c = change()
+
+async function storeWith(events: Envelope[]): Promise<Store> {
+  const store = new Store(tempDir())
+  registerProjections(store, { ...structuredClone(defaults), adapters: {} }, () => at(10))
+  await store.withLock(() => {
+    store.append(events)
+    store.saveProjections(events)
+  })
+  return store
+}
+
+function withCard(): { events: Envelope[]; id: string } {
+  const intent: Intent = { id: stableId('intent', 'merge'), kind: 'merge', unit: c.ref, repo: c.repo, url: c.url, refs: [c.ref], signals: ['s'], caused_by: null, reason: 'ready' }
+  const opened = judge([intent], [], at(0), policy()).events
+  const id = (opened.find((e) => e.type === 'decision.opened')!.payload as { card: { id: string } }).card.id
+  return { events: [recv('change.opened', { change: c }), ...opened, runStarted('l1', c.ref, ['rebase'], [])], id }
+}
+
+describe('Engine API contract tests', () => {
+  test('each_call_matches_schema', async () => {
+    const { events } = withCard()
+    const store = await storeWith(events)
+    const status = await callApi(store, 'status')
+    assert.equal(status.ok, true)
+    const s = status as unknown as { units: unknown[]; decisions: unknown[]; runs: { lease: string }[]; health: unknown; last_tick: unknown }
+    for (const u of s.units) assert.deepEqual(checkUnitView(u), [])
+    for (const d of s.decisions) assert.deepEqual(checkCard(d), [])
+    assert.deepEqual(s.runs.map((r) => r.lease), ['l1'])
+    assert.deepEqual(s.health, { runtime_broken: null })
+    for (const call of ['list_units', 'list_decisions', 'list_runs'] as const) assert.equal((await callApi(store, call)).ok, true, call)
+  })
+
+  test('every listed call answers', async () => {
+    const store = await storeWith([])
+    for (const call of CALLS) {
+      const answer = await callApi(store, call, {})
+      assert.ok('ok' in answer, call)
+    }
+    assert.match((await callApi(store, 'teleport') as { error: string }).error, /unknown call teleport/)
+  })
+})
+
+describe('Engine API behavior tests', () => {
+  test('answer_appends_event', async () => {
+    const { events, id } = withCard()
+    const store = await storeWith(events)
+    assert.deepEqual(await callApi(store, 'answer', { id, option: 'run', by: 'panel' }), { ok: true, event: 'decision.answered' })
+    const last = store.read().at(-1)!
+    assert.equal(last.type, 'decision.answered')
+    assert.deepEqual(last.payload, { id, option: 'run', by: 'panel' })
+    assert.deepEqual((await callApi(store, 'list_decisions') as unknown as { decisions: unknown[] }).decisions, [])
+  })
+
+  test('answer_on_closed_card', async () => {
+    const { events, id } = withCard()
+    const store = await storeWith(events)
+    await callApi(store, 'answer', { id, option: 'run' })
+    const second = await callApi(store, 'answer', { id, option: 'skip' })
+    assert.equal(second.ok, false)
+    assert.match((second as { error: string }).error, /no open decision/)
+    assert.match((await callApi(store, 'answer', { id: 'nope', option: 'run' }) as { error: string }).error, /no open decision nope/)
+  })
+
+  test('an option outside the card is refused', async () => {
+    const { events, id } = withCard()
+    const store = await storeWith(events)
+    assert.match((await callApi(store, 'answer', { id, option: 'maybe' }) as { error: string }).error, /option maybe is not one of/)
+  })
+
+  test('stop and pause need a known target', async () => {
+    const store = await storeWith(withCard().events)
+    assert.equal((await callApi(store, 'stop', { lease: 'l1' })).ok, true)
+    assert.equal((await callApi(store, 'stop', { lease: 'l9' })).ok, false)
+    assert.equal((await callApi(store, 'pause', { unit: 'unit:none' })).ok, false)
+  })
+
+  test('no_adapter_calls', async () => {
+    const store = await storeWith([])
+    const before = process.env.PATH
+    process.env.PATH = ''
+    try {
+      assert.equal((await callApi(store, 'status')).ok, true)
+    } finally {
+      process.env.PATH = before
+    }
+  })
+})

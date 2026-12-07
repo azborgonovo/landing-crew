@@ -1,0 +1,105 @@
+// The lease records, folded from the event log: one open lease per unit at most.
+import { ms, type Envelope, type Instant, type RunFinished, type RunNeedsInput, type RunStarted, type RunView } from '../core/index.ts'
+
+export interface Lease {
+  started: RunStarted
+  startedAt: Instant
+  needsInput: { id: string; at: Instant; asked: boolean }[]
+  repliesSent: Set<string>
+  finished: { outcome: string; evidence: string; at: Instant } | null
+  /** The last time the run was seen at work after it finished or asked. */
+  resumedAt: Instant | null
+  unknownSince: Instant | null
+  notified: Set<string>
+  stopRequested: boolean
+  closeFailed: boolean
+}
+
+export interface LeaseBook {
+  open: Map<string, Lease>
+  /** UTC day → `kind|change` → runs started that day. */
+  runsByDay: Map<string, Map<string, number>>
+  blocked: Map<string, { since: Instant; notified: boolean }>
+  runtimeBroken: string | null
+}
+
+export function readLeases(events: Envelope[]): LeaseBook {
+  const book: LeaseBook = { open: new Map(), runsByDay: new Map(), blocked: new Map(), runtimeBroken: null }
+  for (const e of events) {
+    const p = e.payload as Record<string, unknown>
+    const lease = book.open.get(String(p.lease))
+    switch (e.type) {
+      case 'run.started': {
+        const started = p as unknown as RunStarted
+        book.open.set(started.lease, {
+          started, startedAt: e.at, needsInput: [], repliesSent: new Set(), finished: null, resumedAt: null,
+          unknownSince: null, notified: new Set(), stopRequested: false, closeFailed: false
+        })
+        const day = e.at.slice(0, 10)
+        const counts = book.runsByDay.get(day) ?? new Map<string, number>()
+        for (const kind of started.kinds) {
+          const key = `${kind}|${started.url ?? started.unit}`
+          counts.set(key, (counts.get(key) ?? 0) + 1)
+        }
+        book.runsByDay.set(day, counts)
+        book.blocked.delete(started.unit)
+        break
+      }
+      case 'run.needs_input': {
+        const n = p as unknown as RunNeedsInput
+        lease?.needsInput.push({ id: n.question_id, at: e.at, asked: n.question !== null })
+        break
+      }
+      case 'run.reply_sent': lease?.repliesSent.add(String(p.question_id)); break
+      case 'run.finished': {
+        const f = p as unknown as RunFinished
+        if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, at: e.at }
+        break
+      }
+      case 'run.resumed': if (lease) lease.resumedAt = e.at; break
+      case 'run.unknown': if (lease) lease.unknownSince = e.at; break
+      case 'run.known': if (lease) lease.unknownSince = null; break
+      case 'run.notified': lease?.notified.add(String(p.what)); break
+      case 'run.stop_requested': if (lease) lease.stopRequested = true; break
+      case 'run.close_failed': if (lease) lease.closeFailed = true; break
+      case 'lease.released': book.open.delete(String(p.lease)); break
+      case 'intent.blocked': book.blocked.set(String(p.unit), { since: e.at, notified: false }); break
+      case 'intent.blocked_notified': { const b = book.blocked.get(String(p.unit)); if (b) b.notified = true; break }
+      case 'intent.unblocked': book.blocked.delete(String(p.unit)); break
+      case 'runtime.broken': book.runtimeBroken = String(p.reason); break
+      case 'runtime.repaired': book.runtimeBroken = null; break
+    }
+  }
+  return book
+}
+
+/** The time since which the run has had no activity: its finish, its last question, or its last resume. */
+export function idleSince(lease: Lease): Instant | null {
+  const times = [lease.finished?.at, lease.needsInput.at(-1)?.at].filter((t): t is Instant => !!t)
+  if (!times.length) return null
+  const last = times.reduce((a, b) => (ms(b) > ms(a) ? b : a))
+  return lease.resumedAt && ms(lease.resumedAt) > ms(last) ? null : last
+}
+
+export function waitsForInput(lease: Lease): boolean {
+  const asked = lease.needsInput.at(-1)
+  if (!asked) return false
+  if (lease.resumedAt && ms(lease.resumedAt) > ms(asked.at)) return false
+  return !lease.finished || ms(asked.at) > ms(lease.finished.at)
+}
+
+export function runViews(events: Envelope[]): RunView[] {
+  const book = readLeases(events)
+  return [...book.open.values()].map((l) => {
+    const idle = idleSince(l)
+    const status: RunView['status'] = l.unknownSince ? 'unknown'
+      : waitsForInput(l) ? 'needs_input'
+      : l.finished && idle ? (l.finished.outcome === 'succeeded' ? 'finished' : 'failed')
+      : 'working'
+    return {
+      lease: l.started.lease, unit: l.started.unit, kinds: l.started.kinds, url: l.started.url, reason: l.started.reason,
+      spec: l.started.spec, handle: l.started.handle, runtime: l.started.runtime, started_at: l.startedAt,
+      status, status_since: l.unknownSince ?? idle ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null
+    }
+  })
+}

@@ -1,0 +1,116 @@
+// The engine side of every port: the interfaces that modules use, and the client that runs an
+// adapter program with one JSON request on stdin and one JSON answer on stdout.
+import { spawn } from 'node:child_process'
+import { AdapterError, type AdapterErrorKind, type QuestionMessage, type Signal } from '../core/index.ts'
+
+export interface PollAnswer {
+  cursor: unknown
+  signals: Signal[]
+}
+
+export interface InputPort {
+  name: string
+  poll(sinceCursor: unknown): Promise<unknown>
+}
+
+export interface RunSpec {
+  spec: string
+  workdir: string
+  /** `worker` reports a structured outcome. `bare` starts the agent with the spec as its first prompt. */
+  mode: 'worker' | 'bare'
+  title: string
+  keep_open: boolean
+}
+
+export type RunState = 'working' | 'needs_input' | 'done' | 'stopped' | 'unknown'
+
+export interface RunPoll {
+  state: RunState
+  outcome?: 'succeeded' | 'failed'
+  evidence?: string
+  /** The question that the run waits on. Its id is stable while the same question waits. */
+  question?: { id: string; text: string; message: QuestionMessage | null }
+}
+
+export interface RuntimePort {
+  start(spec: RunSpec): Promise<{ handle: string }>
+  poll(handle: string): Promise<RunPoll>
+  send(handle: string, text: string, replyTo?: string): Promise<void>
+  stop(handle: string): Promise<void>
+  transcript(handle: string): Promise<string>
+}
+
+export interface NotifyPort {
+  notify(title: string, text: string): Promise<void>
+}
+
+export interface CallOptions {
+  timeoutMs: number
+  env?: Record<string, string>
+}
+
+const ERROR_KINDS: AdapterErrorKind[] = ['auth', 'unavailable', 'invalid']
+
+/** Runs an adapter program once. A `.ts` or `.js` program runs on this Node. */
+export function callAdapter(program: string, request: unknown, options: CallOptions): Promise<unknown> {
+  const script = /\.(ts|mts|js|mjs)$/.test(program)
+  const child = spawn(script ? process.execPath : program, script ? [program] : [], {
+    env: { ...process.env, ...options.env },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true
+  })
+  return new Promise((resolve, reject) => {
+    let out = ''
+    let err = ''
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      child.kill()
+    }, options.timeoutMs)
+    child.stdout.on('data', (d: Buffer) => { out += d.toString() })
+    child.stderr.on('data', (d: Buffer) => { err += d.toString() })
+    child.on('error', (e) => {
+      clearTimeout(timer)
+      reject(new AdapterError('unavailable', `${program}: ${e.message}`))
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      if (timedOut) return reject(new AdapterError('unavailable', `${program} took longer than ${options.timeoutMs} ms`))
+      let answer: unknown
+      try {
+        answer = JSON.parse(out)
+      } catch {
+        return reject(new AdapterError(code === 0 ? 'invalid' : 'unavailable',
+          `${program} gave no JSON answer (exit ${code}): ${(err || out).trim().slice(0, 500)}`))
+      }
+      const error = (answer as { error?: { kind?: string; detail?: string } }).error
+      if (error) {
+        const kind = ERROR_KINDS.includes(error.kind as AdapterErrorKind) ? (error.kind as AdapterErrorKind) : 'invalid'
+        return reject(new AdapterError(kind, error.detail ?? 'no detail'))
+      }
+      if (code !== 0) return reject(new AdapterError('invalid', `${program} exited ${code} without an error answer`))
+      resolve(answer)
+    })
+    child.stdin.on('error', () => {})
+    child.stdin.end(JSON.stringify(request))
+  })
+}
+
+export function inputPort(name: string, program: string, options: Record<string, unknown>, call: CallOptions): InputPort {
+  return { name, poll: (since_cursor) => callAdapter(program, { op: 'poll', since_cursor, options }, call) }
+}
+
+export function runtimePort(program: string, options: Record<string, unknown>, call: CallOptions): RuntimePort {
+  const ask = (request: Record<string, unknown>) => callAdapter(program, { ...request, options }, call)
+  return {
+    start: async (spec) => (await ask({ op: 'start', ...spec })) as { handle: string },
+    poll: async (handle) => (await ask({ op: 'poll', handle })) as RunPoll,
+    send: async (handle, text, reply_to) => void (await ask({ op: 'send', handle, text, reply_to })),
+    stop: async (handle) => void (await ask({ op: 'stop', handle })),
+    transcript: async (handle) => ((await ask({ op: 'transcript', handle })) as { text: string }).text
+  }
+}
+
+export function notifyPort(program: string, call: CallOptions): NotifyPort {
+  return { notify: async (title, text) => void (await callAdapter(program, { op: 'notify', title, text }, call)) }
+}

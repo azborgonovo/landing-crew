@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { defaults, type Config } from '../src/config/index.ts'
+import type { Instant, Signal } from '../src/core/index.ts'
+import { GUARD_RULES_FILE, tick, type Engine } from '../src/loop/index.ts'
+import type { InputPort } from '../src/ports/index.ts'
+import { LAST_TICK } from '../src/store/index.ts'
+import { buildEngine } from '../src/wiring/index.ts'
+import { at, change, FakeRuntime, tempDir } from './helpers.ts'
+
+const CLI = fileURLToPath(new URL('../bin/landing-crew', import.meta.url))
+const c = change()
+
+const config = (): Config => ({ ...structuredClone(defaults), adapters: {} })
+
+const signal = (id: string, kind: string, data: Record<string, unknown>, when: Instant): Signal =>
+  ({ id, source: 'test', kind, refs: [c.ref], actor: 'someone', at: when, data })
+
+/** An input port that answers each poll with the next batch. */
+function script(batches: Signal[][]): InputPort {
+  let n = 0
+  return { name: 'codeHost', poll: async () => ({ cursor: n, signals: batches[n++] ?? [] }) }
+}
+
+function engine(o: { inputs?: InputPort[]; runtime?: FakeRuntime | null; now?: () => Instant; dir?: string } = {}): Engine {
+  const e = buildEngine(config(), o.dir ?? tempDir())
+  return { ...e, inputs: o.inputs ?? [], runtime: o.runtime === undefined ? new FakeRuntime() : o.runtime, notify: null, now: o.now ?? (() => at(0)) }
+}
+
+const types = (e: Engine) => e.store.read().map((x) => x.type)
+
+const opened = signal('s0', 'change.opened', { change: c }, at(0))
+const needsRebase = (id: string, when: Instant) => signal(id, 'change.needs_rebase', { change: c, sha: 'abc1234', shared: false }, when)
+
+describe('Loop unit tests', () => {
+  test('first tick records a baseline and starts nothing', async () => {
+    const runtime = new FakeRuntime()
+    const e = engine({ inputs: [script([[needsRebase('s1', at(0))]])], runtime })
+    await tick(e)
+    assert.equal(runtime.ops('start').length, 0)
+    assert.ok(existsSync(e.store.publishedPath(GUARD_RULES_FILE)))
+    assert.equal(e.store.getMeta(LAST_TICK), at(0))
+  })
+
+  test('two_ticks_same_result', async () => {
+    const runtime = new FakeRuntime()
+    let now = at(0)
+    const e = engine({ inputs: [script([[], [opened, needsRebase('s1', at(1))], [needsRebase('s1', at(1))]])], runtime, now: () => now })
+    await tick(e)
+    now = at(5)
+    await tick(e)
+    assert.equal(runtime.ops('start').length, 1)
+    const after = types(e).length
+    now = at(6)
+    await tick(e)
+    assert.equal(runtime.ops('start').length, 1)
+    assert.ok(types(e).length >= after)
+  })
+
+  test('late_tick_catches_up', async () => {
+    const runtime = new FakeRuntime()
+    let now = at(0)
+    const e = engine({ inputs: [script([[], [opened, needsRebase('s1', at(1))]])], runtime, now: () => now })
+    await tick(e)
+    now = at(600)
+    await tick(e)
+    const spec = (runtime.ops('start')[0]!.args[0] as { spec: string }).spec
+    assert.match(spec, /^\/update-branch /)
+  })
+
+  test('step_error_stops_tick', async () => {
+    const e = engine({ inputs: [script([[opened]])] })
+    const broken = { ...e, autonomy: { ...e.autonomy, actionRules: null as never } }
+    await assert.rejects(tick(broken))
+    assert.equal(e.store.getMeta(LAST_TICK), undefined)
+    assert.equal(existsSync(join(e.store.stateDir, 'engine.lock')), false)
+  })
+
+  test('configuration errors stop the tick', async () => {
+    const e = { ...engine(), configErrors: ['skills.rebase has no {url}'] }
+    await assert.rejects(tick(e), /skills.rebase has no \{url\}/)
+  })
+})
+
+describe('Loop boundary tests', () => {
+  test('lock_held_by_other_process', async () => {
+    const e = engine()
+    writeFileSync(join(e.store.stateDir, 'engine.lock'), JSON.stringify({ pid: process.ppid, at: at(0) }))
+    assert.deepEqual(await tick(e), { status: 'skipped', appended: 0 })
+    assert.equal(e.store.getMeta(LAST_TICK), undefined)
+  })
+})
+
+describe('Loop contract tests', () => {
+  test('tick_command_contract', () => {
+    const dir = tempDir()
+    writeFileSync(join(dir, 'landing-crew.local.json'), JSON.stringify({ adapters: { codeHost: '', tracker: '', workstation: '', runtime: '', notify: '' } }))
+    const env = { ...process.env, LANDING_CREW_DATA: dir }
+    const ticked = spawnSync(process.execPath, [CLI, 'tick'], { env, encoding: 'utf8' })
+    assert.equal(ticked.status, 0, ticked.stderr)
+    const status = spawnSync(process.execPath, [CLI, 'api', 'status'], { env, encoding: 'utf8' })
+    assert.equal(status.status, 0, status.stderr)
+    assert.equal(JSON.parse(status.stdout).ok, true)
+    assert.ok(readFileSync(join(dir, 'state', 'meta', `${LAST_TICK}.json`), 'utf8'))
+    const bad = spawnSync(process.execPath, [CLI, 'nonsense'], { env, encoding: 'utf8' })
+    assert.equal(bad.status, 2)
+  })
+})
