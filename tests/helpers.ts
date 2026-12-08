@@ -6,7 +6,7 @@ import { defaults } from '../src/config/index.ts'
 import { envelope, stableId, type Envelope, type Instant, type Signal, type SignalReceived } from '../src/core/index.ts'
 import type { DeliveryConfig } from '../src/delivery/index.ts'
 import type { DispatchConfig } from '../src/dispatch/index.ts'
-import type { RunPoll, RunSpec, RuntimePort } from '../src/ports/index.ts'
+import type { RunPoll, RunSpec, RuntimePort, StraySession } from '../src/ports/index.ts'
 import { Store } from '../src/store/index.ts'
 
 export const T0 = Date.parse('2026-12-01T10:00:00.000Z')
@@ -98,6 +98,8 @@ export const runFinished = (lease: string, outcome: 'succeeded' | 'failed', evid
 export class FakeRuntime implements RuntimePort {
   calls: { op: string; args: unknown[] }[] = []
   polls = new Map<string, RunPoll>()
+  strays: StraySession[] = []
+  sweepError: Error | null = null
   startError: Error | null = null
   private next = 0
 
@@ -123,6 +125,12 @@ export class FakeRuntime implements RuntimePort {
   async transcript(handle: string): Promise<string> {
     this.calls.push({ op: 'transcript', args: [handle] })
     return `transcript of ${handle}`
+  }
+
+  async sweep(workdir: string, keep: string[], idleMin: number): Promise<StraySession[]> {
+    this.calls.push({ op: 'sweep', args: [workdir, keep, idleMin] })
+    if (this.sweepError) throw this.sweepError
+    return this.strays
   }
 
   ops(op: string) {

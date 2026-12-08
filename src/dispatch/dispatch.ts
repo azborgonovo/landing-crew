@@ -105,6 +105,7 @@ export async function dispatch(input: DispatchInput): Promise<Envelope[]> {
   const book = readLeases(input.events)
   const run = new Runs(input, book, out)
   await run.followOpenRuns()
+  await run.sweepStrays()
   if (!input.followOnly) await run.startNewRuns()
   return out
 }
@@ -195,6 +196,11 @@ class Runs {
       return
     }
 
+    if (poll.state === 'lost') {
+      await this.close(lease, 'the runtime lost it, so nobody can answer it', true)
+      return
+    }
+
     if (poll.state === 'working') {
       if (idleSince(lease)) this.emit('run.resumed', lease, { lease: l.lease })
       if (ms(this.now) - ms(lease.startedAt) > minutes(this.c.jobTimeoutMin)) {
@@ -252,6 +258,28 @@ class Runs {
       return
     }
     if (ms(this.now) - ms(idle) >= minutes(this.c.closeAfterIdleMin)) await this.close(lease, 'finished')
+  }
+
+  /** Closes the agent sessions that no open run owns, such as one that the runtime resumed on its own. */
+  async sweepStrays(): Promise<void> {
+    const runtime = this.input.runtime
+    if (!runtime) return
+    const keep = [...this.book.open.values()].map((l) => l.started.handle)
+    let strays
+    try {
+      strays = await runtime.sweep(this.c.workdir, keep, this.c.closeAfterIdleMin)
+    } catch (err) {
+      if (!(err instanceof AdapterError && err.kind === 'unavailable')) this.input.log(`Could not look for untracked sessions: ${(err as Error).message}`)
+      return
+    }
+    strays.forEach((s, i) => {
+      if (!s.closed) {
+        this.input.log(`Could not close the untracked session "${s.title}", trying again on the next tick`)
+        return
+      }
+      this.input.saveTranscript(`untracked-${this.now.replace(/[:.]/g, '-')}-${i + 1}`, s.text)
+      this.input.log(`Closed the untracked session "${s.title}"`)
+    })
   }
 
   private async askForOptions(lease: Lease, questionId: string, runtime: RuntimePort): Promise<void> {

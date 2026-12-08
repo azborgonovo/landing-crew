@@ -62,7 +62,7 @@ These are the default skills:
 | Key | Default | Meaning |
 |---|---|---|
 | `maxRunning` | `3` | The most sessions at work at the same time. A session that waits for you does not count. |
-| `closeAfterIdleMin` | `30` | A finished session closes after this many minutes. |
+| `closeAfterIdleMin` | `30` | A finished session closes after this many minutes. An idle agent session in the work folder that no run owns closes after this many minutes with no output. |
 | `keepOpenKinds` | `["address-comments"]` | Sessions of these kinds stay open after they finish, so that you can read them. |
 | `releaseLockAfterMin` | `1440` | A session that waits for you, or a kept-open session, closes after this many minutes with no activity. `0` keeps it open. |
 | `jobTimeoutMin` | `90` | A session that works longer sends one notification. |

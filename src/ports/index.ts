@@ -22,7 +22,8 @@ export interface RunSpec {
   keep_open: boolean
 }
 
-export type RunState = 'working' | 'needs_input' | 'done' | 'stopped' | 'unknown'
+/** `lost`: the run stopped, but the runtime lost its window, so nobody can answer it. */
+export type RunState = 'working' | 'needs_input' | 'done' | 'lost' | 'stopped' | 'unknown'
 
 export interface RunPoll {
   state: RunState
@@ -32,12 +33,21 @@ export interface RunPoll {
   question?: { id: string; text: string; message: QuestionMessage | null }
 }
 
+/** An agent session in the work folder that no open run owns. */
+export interface StraySession {
+  title: string
+  text: string
+  closed: boolean
+}
+
 export interface RuntimePort {
   start(spec: RunSpec): Promise<{ handle: string }>
   poll(handle: string): Promise<RunPoll>
   send(handle: string, text: string, replyTo?: string): Promise<void>
   stop(handle: string): Promise<void>
   transcript(handle: string): Promise<string>
+  /** Closes each idle agent session in the work folder that no handle in `keep` owns. */
+  sweep(workdir: string, keep: string[], idleMin: number): Promise<StraySession[]>
 }
 
 export interface NotifyPort {
@@ -107,7 +117,8 @@ export function runtimePort(program: string, options: Record<string, unknown>, c
     poll: async (handle) => (await ask({ op: 'poll', handle })) as RunPoll,
     send: async (handle, text, reply_to) => void (await ask({ op: 'send', handle, text, reply_to })),
     stop: async (handle) => void (await ask({ op: 'stop', handle })),
-    transcript: async (handle) => ((await ask({ op: 'transcript', handle })) as { text: string }).text
+    transcript: async (handle) => ((await ask({ op: 'transcript', handle })) as { text: string }).text,
+    sweep: async (workdir, keep, idle_min) => ((await ask({ op: 'sweep', workdir, keep, idle_min })) as { sessions: StraySession[] }).sessions
   }
 }
 

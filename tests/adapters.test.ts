@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -10,14 +10,13 @@ import { tempDir } from './helpers.ts'
 const FAKE = fileURLToPath(new URL('./fixtures/fake-cli.mjs', import.meta.url))
 const adapter = (name: string) => fileURLToPath(new URL(`../adapters/${name}/main.ts`, import.meta.url))
 
-interface Route { match: string; code?: number; stdout?: unknown; stderr?: string }
+interface Route { match: string; code?: number; stdout?: unknown; stderr?: string; after?: number }
 
-async function call(name: string, bin: string, routes: Route[], request: unknown) {
-  const dir = tempDir()
+async function call(name: string, bin: string, routes: Route[], request: unknown, dir = tempDir()) {
   writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes))
   const env = {
     [`LANDING_CREW_BIN_${bin.toUpperCase()}`]: FAKE, FAKE_ROUTES: join(dir, 'routes.json'), FAKE_CALLS: join(dir, 'calls.txt'),
-    LANDING_CREW_ADAPTER_STATE: join(dir, 'adapters')
+    LANDING_CREW_ADAPTER_STATE: join(dir, 'adapters'), CLAUDE_CONFIG_DIR: join(dir, 'claude')
   }
   const calls = () => readFileSync(join(dir, 'calls.txt'), 'utf8').trim().split('\n')
   try {
@@ -143,6 +142,127 @@ describe('AgentRuntime adapter contract tests', () => {
     const routes: Route[] = [{ match: '^status', stdout: { ok: true, result: { runtime: { reachable: false } } } }]
     const { error } = await call('orca', 'orca', routes, { op: 'start', spec: 'x', workdir: tempDir(), mode: 'worker', title: 't', keep_open: true, options: {} })
     assert.equal(error!.kind, 'unavailable')
+  })
+
+  const terminal = (fields: Record<string, unknown>): Route =>
+    ({ match: '^terminal show', stdout: { ok: true, result: { terminal: { connected: true, exitCause: null, agentWait: null, ...fields } } } })
+  const closed: Route = { match: '^terminal show', stdout: { ok: false, error: { code: 'terminal_handle_stale' } } }
+  const idle: Route = { match: '^terminal wait', stdout: { ok: true } }
+  const busy: Route = { match: '^terminal wait', stdout: { ok: false, error: { code: 'timeout' } } }
+
+  test('a terminal without a tab that stopped is lost', async () => {
+    const { answer } = await call('orca', 'orca', [terminal({ orphaned: true }), idle], poll('terminal:t1'))
+    assert.equal(answer!.state, 'lost')
+  })
+
+  test('a terminal without a tab that waits on a tool is lost', async () => {
+    const { answer } = await call('orca', 'orca', [terminal({ orphaned: true, agentWait: { tool: 'Bash' } })], poll('terminal:t1'))
+    assert.equal(answer!.state, 'lost')
+  })
+
+  test('a terminal without a tab at work is working', async () => {
+    const { answer } = await call('orca', 'orca', [terminal({ orphaned: true }), busy], poll('terminal:t1'))
+    assert.equal(answer!.state, 'working')
+  })
+
+  test('a tab close that leaves the terminal running falls back to a plain close', async () => {
+    const routes: Route[] = [{ ...closed, after: 1 }, terminal({}), { match: '^terminal close', stdout: { ok: true } }]
+    const { answer, error, calls } = await call('orca', 'orca', routes, { op: 'stop', handle: 'terminal:t1', options: {} })
+    assert.equal(error, null)
+    assert.deepEqual(answer, { ok: true })
+    assert.ok(calls().includes('terminal close --terminal t1 --json'))
+  })
+
+  test('a terminal that keeps running after both closes is not stopped', async () => {
+    const routes: Route[] = [terminal({}), { match: '^terminal close', stdout: { ok: true } }]
+    const { error } = await call('orca', 'orca', routes, { op: 'stop', handle: 'terminal:t1', options: {} })
+    assert.equal(error!.kind, 'unavailable')
+  })
+
+  /** A saved Claude session of the work folder, and the run that the adapter remembers for a handle. */
+  function savedSession(dir: string, name: string, firstPrompt: string): string {
+    const project = join(dir, 'claude', 'projects', '-work-automations')
+    mkdirSync(project, { recursive: true })
+    const file = join(project, `${name}.jsonl`)
+    writeFileSync(file, [{ type: 'summary' }, { type: 'user', message: { content: firstPrompt } }].map((r) => JSON.stringify(r)).join('\n'))
+    return file
+  }
+  function rememberRun(dir: string, handle: string, spec: string): void {
+    mkdirSync(join(dir, 'adapters', 'orca'), { recursive: true })
+    writeFileSync(join(dir, 'adapters', 'orca', 'runs.json'), JSON.stringify({ [handle]: { workdir: '/work/automations', spec } }))
+  }
+  const moved = (dir: string, name: string) => existsSync(join(dir, 'adapters', 'orca', 'sessions', `${name}.jsonl`))
+
+  test('a closed bare run moves its saved session away from the work folder', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'terminal:t1', '/update-branch https://code.example/app/-/merge_requests/1')
+    const own = savedSession(dir, 'own', '<command-name>/update-branch</command-name>\n<command-args>https://code.example/app/-/merge_requests/1</command-args>')
+    savedSession(dir, 'other', '<command-name>/update-branch</command-name>\n<command-args>https://code.example/app/-/merge_requests/12</command-args>')
+    mkdirSync(own.replace(/\.jsonl$/, ''))
+    const { error } = await call('orca', 'orca', [closed, { match: '^terminal close', stdout: { ok: true } }], { op: 'stop', handle: 'terminal:t1', options: {} }, dir)
+    assert.equal(error, null)
+    assert.ok(moved(dir, 'own'))
+    assert.ok(existsSync(join(dir, 'adapters', 'orca', 'sessions', 'own')))
+    assert.ok(!moved(dir, 'other'))
+  })
+
+  test('a worker that stopped moves the saved session that names its dispatch', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'worker:ctx_1', 'fix it')
+    savedSession(dir, 'own', 'brief ... --task-id task_1 --dispatch-id ctx_1')
+    savedSession(dir, 'other', 'brief ... --task-id task_2 --dispatch-id ctx_12')
+    const routes: Route[] = [{ match: 'worker-show', stdout: { ok: true, result: { state: 'ready', terminalState: 'released' } } }]
+    await call('orca', 'orca', routes, poll('worker:ctx_1'), dir)
+    assert.ok(moved(dir, 'own'))
+    assert.ok(!moved(dir, 'other'))
+  })
+
+  test('a failed close keeps the saved session', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'terminal:t1', 'review it')
+    savedSession(dir, 'own', 'review it')
+    await call('orca', 'orca', [terminal({}), { match: '^terminal close', stdout: { ok: false } }], { op: 'stop', handle: 'terminal:t1', options: {} }, dir)
+    assert.ok(!moved(dir, 'own'))
+  })
+
+  const agents = (...ts: { handle: string; idleMin: number }[]): Route => ({ match: '^terminal list', stdout: { ok: true, result: { terminals: [
+    ...ts.map((t) => ({ handle: t.handle, agentIdentity: 'claude', title: `Title of ${t.handle}`, lastOutputAt: Date.now() - t.idleMin * 60_000 })),
+    { handle: 'shell', agentIdentity: null, title: 'coordinator', lastOutputAt: 0 }
+  ] } } })
+  const workers = (...terminals: string[]): Route =>
+    ({ match: 'worker-list', stdout: { ok: true, result: { workers: terminals.map((t) => ({ dispatchId: `ctx_${t}`, terminal: t })) } } })
+  const sweep = (keep: string[] = [], idle_min = 30) => ({ op: 'sweep', workdir: '/work/automations', keep, idle_min, options: {} })
+  const closes = (calls: string[]) => calls.filter((c) => c.startsWith('terminal close')).map((c) => c.split(' ')[3])
+
+  test('the sweep closes an idle session that no run owns, with its transcript', async () => {
+    const routes: Route[] = [agents({ handle: 'stray', idleMin: 30 }), workers(), { ...closed, after: 1 }, terminal({}), idle,
+      { match: '^terminal read', stdout: { ok: true, result: { terminal: { tail: ['old output'] } } } }, { match: '^terminal close', stdout: { ok: true } }]
+    const { answer, calls } = await call('orca', 'orca', routes, sweep())
+    assert.deepEqual(answer, { sessions: [{ title: 'Title of stray', text: 'old output', closed: true }] })
+    assert.deepEqual(closes(calls()), ['stray'])
+  })
+
+  test('the sweep leaves kept runs, workers, recent output and sessions at work alone', async () => {
+    const routes: Route[] = [
+      agents({ handle: 'kept', idleMin: 60 }, { handle: 'worker', idleMin: 60 }, { handle: 'recent', idleMin: 29 }, { handle: 'busy', idleMin: 60 }),
+      workers('worker'), terminal({}), busy]
+    const { answer, calls } = await call('orca', 'orca', routes, sweep(['terminal:kept']))
+    assert.deepEqual(answer, { sessions: [] })
+    assert.deepEqual(closes(calls()), [])
+    assert.ok(calls().some((c) => c.includes('terminal show --terminal busy')))
+  })
+
+  test('the sweep leaves a session that waits for you alone', async () => {
+    const routes: Route[] = [agents({ handle: 'asks', idleMin: 60 }), workers(), terminal({ agentWait: { tool: 'Bash' } })]
+    const { answer } = await call('orca', 'orca', routes, sweep())
+    assert.deepEqual(answer, { sessions: [] })
+  })
+
+  test('the sweep closes nothing when Orca gives no list of workers', async () => {
+    const routes: Route[] = [agents({ handle: 'stray', idleMin: 60 }), { match: 'worker-list', stdout: { ok: false } }]
+    const { error, calls } = await call('orca', 'orca', routes, sweep())
+    assert.equal(error!.kind, 'unavailable')
+    assert.deepEqual(closes(calls()), [])
   })
 
   test('the transcript joins the text of each message', async () => {

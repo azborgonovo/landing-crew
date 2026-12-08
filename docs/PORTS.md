@@ -108,15 +108,16 @@ The adapter is `adapters/orca/main.ts`. Each request also holds `options`: `outc
 | `{ "op": "start", "spec", "workdir", "mode", "title", "keep_open" }` | `{ "handle" }` | Starts a run. `mode` is `worker` or `bare`. A `bare` run gets the spec as its first prompt. |
 | `{ "op": "poll", "handle" }` | a run state | Gives the state of the run. |
 | `{ "op": "send", "handle", "text", "reply_to" }` | `{ "ok": true }` | Sends an answer. `reply_to` is the id of the question. |
-| `{ "op": "stop", "handle" }` | `{ "ok": true }` | Closes the run. |
+| `{ "op": "stop", "handle" }` | `{ "ok": true }` | Closes the run. If the run is still open after the close, it fails with `unavailable`. |
 | `{ "op": "transcript", "handle" }` | `{ "text" }` | Gives the transcript of the run. |
+| `{ "op": "sweep", "workdir", "keep", "idle_min" }` | `{ "sessions" }` | Closes each idle agent session in `workdir` that no handle in `keep` owns, and that had no output for `idle_min` minutes. Each session is `{ title, text, closed }`, where `text` is its transcript. |
 | `{ "op": "ready" }` | `{ "ok": true }` | If the runtime is not ready, it fails with `unavailable`. |
 
 A run state has these fields:
 
 | Field | Meaning |
 |---|---|
-| `state` | `working`, `needs_input`, `done`, `stopped`, or `unknown`. |
+| `state` | `working`, `needs_input`, `done`, `lost`, `stopped`, or `unknown`. `lost` means that the run stopped, but the runtime lost its window, so nobody can answer it. The engine closes a lost run at once. |
 | `outcome` | For `done`: `succeeded` or `failed`. |
 | `evidence` | For `done`: the report of the run. |
 | `question` | For `needs_input`: `{ id, text, message }`. The `id` stays the same while the same question waits. |
@@ -130,6 +131,13 @@ If the run asked in the QuestionMessage format, `message` holds the question. El
 A QuestionMessage has 2 or 3 options, and its default is one of them. The engine sends a question with 1 option back to the run, and asks for more options.
 
 The runtime must tell each worker to ask in this format. The Orca adapter adds this rule to the end of each worker spec.
+
+The Orca adapter also does these things:
+
+- It reports a terminal that lost its tab and stopped as `lost`.
+- If a close with `--tab` leaves the terminal open, it closes the terminal without `--tab`.
+- When a run stops or closes, it moves the saved Claude session of the run to `state/adapters/orca/sessions/`. Else Orca offers to resume it in the work folder.
+- The sweep never closes the terminal of an Orca worker, or a session that a tool prompt keeps waiting for you.
 
 ## Notify
 

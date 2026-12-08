@@ -194,4 +194,36 @@ describe('Dispatch behavior tests', () => {
     assert.deepEqual(closed.types, ['lease.released'])
     assert.equal(readLeases([...events, ...closed.out]).open.has(id), false)
   })
+
+  test('a lost run closes at once, with its transcript and one notice', async () => {
+    const events = [runStarted('l1', c.ref, ['review'], [], { url: c.url })]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'lost' })
+    const r = await run({ events, runtime })
+    assert.deepEqual(r.runtime!.ops('stop').map((o) => o.args[0]), ['h-l1'])
+    assert.equal(r.transcripts.length, 1)
+    assert.deepEqual(r.types, ['lease.released', 'notice.requested'])
+  })
+
+  test('the sweep keeps the handles of the open runs and the idle time', async () => {
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })]
+    const r = await run({ events, followOnly: true, config: { closeAfterIdleMin: 0 } })
+    assert.deepEqual(r.runtime!.ops('sweep').map((o) => o.args), [['/work/automations', ['h-l1'], 0]])
+  })
+
+  test('a closed untracked session leaves its transcript and a log line', async () => {
+    const runtime = new FakeRuntime()
+    runtime.strays = [{ title: 'Old review', text: 'old output', closed: true }, { title: 'Stuck', text: '', closed: false }]
+    const r = await run({ runtime })
+    assert.equal(r.transcripts.length, 1)
+    assert.match(r.transcripts[0]!, /^untracked-/)
+    assert.deepEqual(r.logs, ['Closed the untracked session "Old review"', 'Could not close the untracked session "Stuck", trying again on the next tick'])
+  })
+
+  test('an unreachable runtime makes the sweep silent', async () => {
+    const runtime = new FakeRuntime()
+    runtime.sweepError = new AdapterError('unavailable', 'down')
+    const r = await run({ runtime })
+    assert.deepEqual(r.logs, [])
+  })
 })

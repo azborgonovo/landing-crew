@@ -89,6 +89,7 @@ A card with no answer takes its default after `decisionExpiryMin`. For a step, t
 - `logs/landing-crew.log` has one line for each action of the engine.
 - `logs/clock.log` has the output of each tick.
 - `logs/transcripts/` has the transcript of each closed session.
+- `state/adapters/orca/sessions/` has the saved Claude session of each closed session. The adapter moves it there, so that Orca stops offering to resume it.
 
 ## Fix problems
 
