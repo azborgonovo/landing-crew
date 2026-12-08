@@ -40,6 +40,12 @@ export interface StraySession {
   closed: boolean
 }
 
+/** An agent session in the work folder that no open run owns, and the minutes since its last output. */
+export interface UntrackedSession {
+  title: string
+  idle_min: number
+}
+
 export interface RuntimePort {
   start(spec: RunSpec): Promise<{ handle: string }>
   poll(handle: string): Promise<RunPoll>
@@ -48,6 +54,8 @@ export interface RuntimePort {
   transcript(handle: string): Promise<string>
   /** Closes each idle agent session in the work folder that no handle in `keep` owns. */
   sweep(workdir: string, keep: string[], idleMin: number): Promise<StraySession[]>
+  /** Lists the agent sessions in the work folder that no handle in `keep` owns, and closes nothing. */
+  strays(workdir: string, keep: string[]): Promise<UntrackedSession[]>
 }
 
 export interface NotifyPort {
@@ -118,7 +126,8 @@ export function runtimePort(program: string, options: Record<string, unknown>, c
     send: async (handle, text, reply_to) => void (await ask({ op: 'send', handle, text, reply_to })),
     stop: async (handle) => void (await ask({ op: 'stop', handle })),
     transcript: async (handle) => ((await ask({ op: 'transcript', handle })) as { text: string }).text,
-    sweep: async (workdir, keep, idle_min) => ((await ask({ op: 'sweep', workdir, keep, idle_min })) as { sessions: StraySession[] }).sessions
+    sweep: async (workdir, keep, idle_min) => ((await ask({ op: 'sweep', workdir, keep, idle_min })) as { sessions: StraySession[] }).sessions,
+    strays: async (workdir, keep) => ((await ask({ op: 'strays', workdir, keep })) as { sessions: UntrackedSession[] }).sessions
   }
 }
 

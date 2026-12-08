@@ -292,19 +292,27 @@ function firstPrompt(file: string): string | null {
   return null
 }
 
-/** Closes each idle agent terminal in the work folder that no kept run and no Orca worker owns. */
-async function sweep(workdir: string, keep: string[], idleMin: number): Promise<unknown> {
+interface Untracked { handle: string; title: string; idle_min: number }
+
+/** The agent terminals in the work folder that no kept run and no Orca worker owns. */
+async function untracked(workdir: string, keep: string[]): Promise<Untracked[]> {
   const list = await orca(['terminal', 'list', '--worktree', `path:${workdir}`])
   const workers = await orca(['orchestration', 'worker-list'])
   if (!Array.isArray(list.result?.terminals) || !Array.isArray(workers.result?.workers)) {
     throw new Failure('unavailable', 'orca gave no list of terminals or workers')
   }
   const owned = new Set([...keep, ...workers.result.workers.map((w: Json) => `terminal:${String(w.terminal)}`)])
+  return (list.result.terminals as Json[])
+    .filter((t) => t.agentIdentity != null && !owned.has(`terminal:${String(t.handle)}`))
+    .map((t) => ({ handle: String(t.handle), title: String(t.title ?? t.handle), idle_min: Math.floor((Date.now() - Number(t.lastOutputAt)) / 60_000) }))
+}
+
+/** Closes each idle agent terminal in the work folder that no kept run and no Orca worker owns. */
+async function sweep(workdir: string, keep: string[], idleMin: number): Promise<unknown> {
   const sessions: { title: string; text: string; closed: boolean }[] = []
-  for (const t of list.result.terminals as Json[]) {
-    if (t.agentIdentity == null || owned.has(`terminal:${String(t.handle)}`)) continue
-    if ((Date.now() - Number(t.lastOutputAt)) / 60_000 < idleMin) continue
-    const handle = String(t.handle)
+  for (const t of await untracked(workdir, keep)) {
+    if (t.idle_min < idleMin) continue
+    const handle = t.handle
     const show = await orca(['terminal', 'show', '--terminal', handle])
     const s = show.result?.terminal
     if (!s || isGone(show) || (s.agentWait != null && s.orphaned !== true)) continue
@@ -313,7 +321,7 @@ async function sweep(workdir: string, keep: string[], idleMin: number): Promise<
       if (wait.ok === false) continue
     }
     const text = (await tail(handle, 5000)).join('\n')
-    sessions.push({ title: String(t.title ?? handle), text, closed: await closeTerminal(handle) })
+    sessions.push({ title: t.title, text, closed: await closeTerminal(handle) })
   }
   return { sessions }
 }
@@ -349,6 +357,7 @@ await serve(async (r) => {
     case 'send': return send(String(r.handle), String(r.text), r.reply_to)
     case 'stop': return stop(String(r.handle))
     case 'transcript': return transcript(String(r.handle))
+    case 'strays': return { sessions: (await untracked(String(r.workdir), (r.keep as string[] | undefined) ?? [])).map(({ title, idle_min }) => ({ title, idle_min })) }
     case 'sweep': return sweep(String(r.workdir), (r.keep as string[] | undefined) ?? [], Number(r.idle_min))
     case 'ready': await ready(); return { ok: true }
     default: throw new Failure('invalid', `unknown op ${String(r.op)}`)

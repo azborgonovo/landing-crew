@@ -8,7 +8,7 @@ This document explains how to run landing-crew, switch from agent-dispatcher, an
 |---|---|
 | `landing-crew tick` | Runs one tick. The clock job runs this command every 5 minutes. |
 | `landing-crew tick --follow-only` | Sends the answers and follows the open sessions. It reads no signals and starts no session. |
-| `landing-crew status` | Shows the open sessions, the decision cards, and the active units. Add `--all` for every unit, or `--json` for JSON. |
+| `landing-crew status` | Shows the open sessions, the decision cards, and the active units. Add `--all` for every unit, or `--json` for JSON. The sessions include each agent session in the work folder that no run owns, with the status `not tracked`. A tick closes it after `closeAfterIdleMin` minutes with no output. |
 | `landing-crew decisions` | Shows the open decision cards. |
 | `landing-crew answer <card> <option>` | Answers a decision card. The first characters of the card id are enough. |
 | `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. |

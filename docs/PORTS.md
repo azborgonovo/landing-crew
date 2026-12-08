@@ -111,6 +111,7 @@ The adapter is `adapters/orca/main.ts`. Each request also holds `options`: `outc
 | `{ "op": "stop", "handle" }` | `{ "ok": true }` | Closes the run. If the run is still open after the close, it fails with `unavailable`. |
 | `{ "op": "transcript", "handle" }` | `{ "text" }` | Gives the transcript of the run. |
 | `{ "op": "sweep", "workdir", "keep", "idle_min" }` | `{ "sessions" }` | Closes each idle agent session in `workdir` that no handle in `keep` owns, and that had no output for `idle_min` minutes. Each session is `{ title, text, closed }`, where `text` is its transcript. |
+| `{ "op": "strays", "workdir", "keep" }` | `{ "sessions" }` | Lists each agent session in `workdir` that no handle in `keep` owns, and closes nothing. Each session is `{ title, idle_min }`, where `idle_min` is the minutes since its last output. |
 | `{ "op": "ready" }` | `{ "ok": true }` | If the runtime is not ready, it fails with `unavailable`. |
 
 A run state has these fields:

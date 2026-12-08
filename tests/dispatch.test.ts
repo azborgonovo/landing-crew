@@ -213,7 +213,7 @@ describe('Dispatch behavior tests', () => {
 
   test('a closed untracked session leaves its transcript and a log line', async () => {
     const runtime = new FakeRuntime()
-    runtime.strays = [{ title: 'Old review', text: 'old output', closed: true }, { title: 'Stuck', text: '', closed: false }]
+    runtime.swept = [{ title: 'Old review', text: 'old output', closed: true }, { title: 'Stuck', text: '', closed: false }]
     const r = await run({ runtime })
     assert.equal(r.transcripts.length, 1)
     assert.match(r.transcripts[0]!, /^untracked-/)

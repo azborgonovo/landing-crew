@@ -265,6 +265,13 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.deepEqual(closes(calls()), [])
   })
 
+  test('strays lists the untracked sessions with their idle time, and closes nothing', async () => {
+    const routes: Route[] = [agents({ handle: 'kept', idleMin: 60 }, { handle: 'worker', idleMin: 60 }, { handle: 'stray', idleMin: 12 }), workers('worker')]
+    const { answer, calls } = await call('orca', 'orca', routes, { op: 'strays', workdir: '/work/automations', keep: ['terminal:kept'], options: {} })
+    assert.deepEqual(answer, { sessions: [{ title: 'Title of stray', idle_min: 12 }] })
+    assert.deepEqual(closes(calls()), [])
+  })
+
   test('the transcript joins the text of each message', async () => {
     const routes: Route[] = [{ match: 'worker-read', stdout: { ok: true, result: { transcript: { messages: [
       { role: 'user', blocks: [{ type: 'text', text: 'fix it' }] }, { role: 'assistant', blocks: [{ type: 'text', text: 'done' }, { type: 'tool_use' }] }

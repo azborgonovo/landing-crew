@@ -1,5 +1,5 @@
 // The landing-crew command. Every command except tick, close-finished and tail goes through the
-// Engine API, so it reads no Store file itself.
+// Engine API, so it reads no Store file itself. Status also asks the runtime for untracked sessions.
 import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,6 +7,7 @@ import { callApi, type ApiAnswer } from '../api/index.ts'
 import { CODE_DIR, dataDir, loadConfig, LOCAL_FILE, type Config } from '../config/index.ts'
 import type { DecisionCard, RunView, UnitView } from '../core/index.ts'
 import { tick } from '../loop/index.ts'
+import type { RuntimePort, UntrackedSession } from '../ports/index.ts'
 import { buildEngine } from '../wiring/index.ts'
 import { importDispatcherConfig } from './import.ts'
 
@@ -44,16 +45,29 @@ const target = (url: string | null, fallback: string): string => {
   return url.split('/').pop() ?? url
 }
 
-function showStatus(answer: ApiAnswer): string {
+/** The agent sessions in the work folder that no open run owns, or none when the runtime does not answer. */
+export async function untrackedSessions(runtime: RuntimePort | null, workdir: string, runs: RunView[]): Promise<UntrackedSession[]> {
+  if (!runtime) return []
+  try {
+    return await runtime.strays(workdir, runs.map((r) => r.handle))
+  } catch {
+    return []
+  }
+}
+
+export function showStatus(answer: ApiAnswer, closeAfterIdleMin: number): string {
   if (!answer.ok) return answer.error
   const units = answer.units as UnitView[]
   const decisions = answer.decisions as DecisionCard[]
   const runs = answer.runs as RunView[]
+  const untracked = (answer.untracked ?? []) as UntrackedSession[]
   const health = answer.health as { runtime_broken: string | null }
   const parts: string[] = []
   if (health.runtime_broken) parts.push(`Sessions do not start: ${health.runtime_broken}. Fix it, then run: landing-crew repair-runtime\n`)
-  parts.push(runs.length
+  parts.push(runs.length || untracked.length
     ? table([['SESSION', 'TARGET', 'KIND', 'STATUS', 'AGE', 'TRIGGER'],
+      ...untracked.map((u) => ['-', u.title, 'untracked', `not tracked, a tick closes it after ${closeAfterIdleMin} min without output`,
+        `no output for ${u.idle_min} min`, '-']),
       ...runs.map((r) => [r.lease.slice(0, 8), target(r.url, r.unit), r.kinds.join('+'), r.status, age(r.started_at), r.reason || '-'])])
     : 'No open sessions')
   parts.push('')
@@ -126,9 +140,12 @@ export async function main(argv: string[]): Promise<number> {
       return 0
     }
     case 'status': {
-      const answer = await api('status', { all: args.includes('--all') })
+      const status = await api('status', { all: args.includes('--all') })
+      const answer = status.ok
+        ? { ...status, untracked: await untrackedSessions(engine.runtime, engine.dispatch.workdir, status.runs as RunView[]) }
+        : status
       if (args.includes('--json')) print(answer)
-      else process.stdout.write(`${showStatus(answer)}\n`)
+      else process.stdout.write(`${showStatus(answer, engine.dispatch.closeAfterIdleMin)}\n`)
       return !answer.ok ? 1 : 0
     }
     case 'decisions': {
