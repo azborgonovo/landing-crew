@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { callApi, type ApiAnswer } from '../api/index.ts'
-import { CODE_DIR, dataDir, loadConfig, LOCAL_FILE, type Config } from '../config/index.ts'
+import { CODE_DIR, dataDir, loadConfig, LOCAL_FILE, withToolPath, type Config } from '../config/index.ts'
 import type { DecisionCard, RunView, UnitView } from '../core/index.ts'
 import { tick } from '../loop/index.ts'
 import type { RuntimePort, UntrackedSession } from '../ports/index.ts'
@@ -115,6 +115,7 @@ async function leaseId(engineDir: string, config: Config, prefix: string): Promi
 export async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv
   const dir = dataDir()
+  process.env.PATH = withToolPath(process.env.PATH ?? '', dir)
   if (command === 'import-dispatcher') {
     const from = args[0]
     if (!from) return fail('Usage: landing-crew import-dispatcher <agent-dispatcher folder>')

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defaults, type Config } from './defaults.ts'
 
@@ -11,6 +11,23 @@ export const LOCAL_FILE = 'landing-crew.local.json'
 
 /** The folder for the local configuration, state/ and logs/. Tests point it to a temporary folder. */
 export const dataDir = (): string => process.env.LANDING_CREW_DATA ?? CODE_DIR
+
+/** The tool folders that `landing-crew install` found, so a command that Orca starts finds the same tools as the clock job. */
+export const toolPathFile = (dir: string = dataDir()): string => join(dir, 'state', 'meta', 'tool-path.json')
+
+/** The PATH with each saved tool folder that it lacks put in front. */
+export function withToolPath(path: string, dir: string = dataDir()): string {
+  const file = toolPathFile(dir)
+  if (!existsSync(file)) return path
+  let saved: string[]
+  try {
+    saved = String((JSON.parse(readFileSync(file, 'utf8')) as { path?: unknown }).path ?? '').split(delimiter).filter(Boolean)
+  } catch {
+    return path
+  }
+  const have = path.split(delimiter).filter(Boolean)
+  return [...saved.filter((d) => !have.includes(d)), ...have].join(delimiter)
+}
 
 export const expandHome = (path: string): string =>
   path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path

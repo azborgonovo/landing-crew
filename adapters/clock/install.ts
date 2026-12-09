@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { CODE_DIR, configErrors, dataDir, loadConfig } from '../../src/config/index.ts'
+import { CODE_DIR, configErrors, dataDir, loadConfig, toolPathFile } from '../../src/config/index.ts'
 
 const LABEL = 'local.landing-crew'
 const INTERVAL_SEC = 300
@@ -103,6 +103,10 @@ function otherSystems(): string {
 
 const arg = process.argv[2]
 if (arg === '--check') process.exit(check())
+if (arg !== '--print') {
+  mkdirSync(dirname(toolPathFile(dir)), { recursive: true })
+  writeFileSync(toolPathFile(dir), `${JSON.stringify({ path })}\n`)
+}
 if (process.platform !== 'darwin') {
   process.stdout.write(otherSystems())
   process.exit(0)

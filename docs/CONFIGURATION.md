@@ -21,6 +21,8 @@ You need these tools on the `PATH`:
 - `claude`, for the review step. With `outcome.pattern` set, you do not need it.
 - `twg`, for the triage step only. `twg` must be logged in.
 
+`landing-crew install` saves the folder of each tool in `state/meta/tool-path.json`. Each landing-crew command puts these folders on its `PATH`. So a command that the Orca plugin starts finds the same tools as the clock job. After you move a tool, run `landing-crew install` again.
+
 To find problems with the tools, the logins, the runtime, and the configuration, run `bin/landing-crew install --check`. It changes nothing.
 
 ## The configuration files
@@ -125,7 +127,7 @@ Each session runs as a plain agent, so it reports no outcome. landing-crew reads
 | `outcome.pattern` | empty | A regular expression. Its first group captures `done`, `needs-input`, or `failed`. Empty uses a `claude -p` call. |
 | `outcome.model` | `haiku` | The model of the `claude -p` call. |
 | `outcome.promptFile` | `outcome-prompt.txt` | The system prompt of the `claude -p` call. |
-| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of a second `claude -p` call. It turns the question of a session that waits for you into one short line for the panel and the notification. Empty turns the call off. |
+| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of a second `claude -p` call. It turns the question of a session that waits for you into one short line without links, at most 60 characters, for the panel and the notification. Empty turns the call off. |
 
 ### Adapters
 
