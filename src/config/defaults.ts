@@ -59,8 +59,8 @@ export const defaults = {
     reviewMinThreads: 1,
     /** In a project that merges with merge commits, an MR this many commits behind gets a rebase. 0 turns it off. */
     rebaseBehindMin: 2,
-    /** The environment that counts as production. */
-    prodEnvironment: 'production'
+    /** The environment names that count as production. A stopped environment does not count. */
+    prodEnvironments: ['production', 'prod']
   },
 
   tracker: {

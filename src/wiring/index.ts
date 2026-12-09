@@ -52,7 +52,7 @@ export function buildEngine(config: Config, dir: string): Engine {
       settle_min: config.codeHost.settleMin,
       review_min_threads: config.codeHost.reviewMinThreads,
       rebase_behind_min: config.codeHost.rebaseBehindMin,
-      prod_environment: config.codeHost.prodEnvironment
+      prod_environments: config.codeHost.prodEnvironments
     }, call))
   }
   const tracker = program('tracker')

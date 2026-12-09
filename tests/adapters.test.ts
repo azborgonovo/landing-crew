@@ -38,7 +38,7 @@ const gitlabRoutes: Route[] = [
 const gitlabPoll = (since: unknown = null) => ({
   op: 'poll', since_cursor: since, options: {
     wants: { review: false, rebase: true, fix_ci: false, comments: false, delivery: false },
-    bot_username: '', bot_summary_marker: '', settle_min: 5, review_min_threads: 1, rebase_behind_min: 2, prod_environment: 'production'
+    bot_username: '', bot_summary_marker: '', settle_min: 5, review_min_threads: 1, rebase_behind_min: 2, prod_environments: ['production', 'prod']
   }
 })
 
@@ -69,6 +69,37 @@ describe('Adapter contract tests', () => {
     const first = await call('gitlab', 'glab', gitlabRoutes, gitlabPoll())
     const second = await call('gitlab', 'glab', gitlabRoutes, gitlabPoll(first.answer!.cursor))
     assert.ok(!second.calls().some((c) => c.includes('/commits')))
+  })
+
+  const merged = { ...mr, iid: 13, web_url: 'https://code.example/my-group/app/-/merge_requests/13', state: 'merged',
+    merged_at: '2026-12-07T18:00:00Z', merge_commit_sha: 'm13' }
+  const deliveryRoutes: Route[] = [
+    { match: '^api user$', stdout: { username: 'me' } },
+    { match: 'merge_requests\\?scope=assigned_to_me&state=merged', stdout: [merged] },
+    { match: 'environments\\?states=available', stdout: [{ name: 'prod' }, { name: 'dr-prod' }] },
+    { match: 'deployments\\?environment=production&', stdout: [{ sha: 'old', environment: { name: 'production' }, updated_at: '2024-08-15T12:00:00Z' }] },
+    { match: 'deployments\\?environment=prod&', stdout: [{ sha: 'new', environment: { name: 'prod' }, updated_at: '2026-12-08T10:16:00Z' }] },
+    { match: 'merge_base', stdout: { id: 'm13' } }
+  ]
+  const deliveryPoll = (since: unknown = null) => {
+    const request = gitlabPoll(since)
+    request.options.wants = { review: false, rebase: false, fix_ci: false, comments: false, delivery: true }
+    return request
+  }
+
+  test('gitlab: a deploy to an available prod environment counts, and a stopped production environment does not', async () => {
+    const { answer, calls, error } = await call('gitlab', 'glab', deliveryRoutes, deliveryPoll())
+    assert.equal(error, null)
+    const deploy = (answer!.signals as Signal[]).find((s) => s.kind === 'deploy.succeeded')!
+    assert.deepEqual(deploy.refs, ['change:code.example/my-group/app#13', 'deploy:prod@new'])
+    assert.ok(!calls().some((c) => c.includes('environment=production&') || c.includes('environment=dr-prod')))
+  })
+
+  test('gitlab: a cursor of version 1 checks its unavailable MRs again', async () => {
+    const old = { v: 1, open: [], ci_seen: [], threads_seen: [], deployed: [], unavailable: ['change:code.example/my-group/app#13'] }
+    const { answer } = await call('gitlab', 'glab', deliveryRoutes, deliveryPoll(old))
+    assert.ok((answer!.signals as Signal[]).some((s) => s.kind === 'deploy.succeeded'))
+    assert.equal((answer!.cursor as { v: number }).v, 2)
   })
 
   test('auth_error_shape', async () => {

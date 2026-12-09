@@ -82,7 +82,7 @@ These are the default skills:
 | `codeHost.settleMin` | `5` | A review counts after its author posts nothing for this many minutes. |
 | `codeHost.reviewMinThreads` | `1` | The unresolved threads from one person that count as a review. |
 | `codeHost.rebaseBehindMin` | `2` | In a project that merges with merge commits, a merge request this many commits behind gets a rebase. `0` turns it off. A project with fast-forward merges gets a rebase at 1 commit. |
-| `codeHost.prodEnvironment` | `production` | The GitLab environment that counts as production. |
+| `codeHost.prodEnvironments` | `["production", "prod"]` | The names of the GitLab environments that count as production. A list in `landing-crew.local.json` replaces this list. A stopped environment does not count. If more than one environment matches, the latest deploy counts. |
 
 ### Tracker
 

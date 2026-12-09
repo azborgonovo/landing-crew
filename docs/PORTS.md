@@ -61,7 +61,7 @@ A signal must not name the product in its kind, its refs, or the names of its da
 
 ### CodeHost
 
-The adapter is `adapters/gitlab/main.ts`. Its options are `wants` (which signals to look for), `bot_username`, `bot_summary_marker`, `settle_min`, `review_min_threads`, `rebase_behind_min`, and `prod_environment`.
+The adapter is `adapters/gitlab/main.ts`. Its options are `wants` (which signals to look for), `bot_username`, `bot_summary_marker`, `settle_min`, `review_min_threads`, `rebase_behind_min`, and `prod_environments`.
 
 A `change` is `{ ref, url, repo, branch, title, mine, draft }`.
 

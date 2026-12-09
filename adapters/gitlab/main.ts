@@ -10,11 +10,11 @@ interface Options {
   settle_min: number
   review_min_threads: number
   rebase_behind_min: number
-  prod_environment: string
+  prod_environments: string[]
 }
 
 interface Cursor {
-  v: 1
+  v: 2
   open: { ref: string; pid: number; iid: number }[]
   ci_seen: string[]
   threads_seen: string[]
@@ -264,11 +264,26 @@ class Poll {
     }
   }
 
+  /** A stopped environment keeps its old deploys, so only available environments count as production. */
+  async latestProdDeploy(projectId: number): Promise<Json | null> {
+    const available: Json[] = await api(`projects/${projectId}/environments?states=available`, true)
+    const names = available.map((e) => String(e.name)).filter((n) => this.o.prod_environments.includes(n))
+    let latest: Json | null = null
+    for (const name of names) {
+      const list: Json[] = await api(`projects/${projectId}/deployments?environment=${enc(name)}&status=success&order_by=finished_at&sort=desc&per_page=1`)
+      const d = list[0]
+      const at = (x: Json) => Date.parse(x.deployable?.finished_at ?? x.updated_at)
+      if (d && (!latest || at(d) > at(latest))) latest = d
+    }
+    return latest
+  }
+
   async delivery(): Promise<void> {
     const since = new Date(Date.now() - SEVEN_DAYS_MS).toISOString()
     const merged: Json[] = await api(`merge_requests?scope=assigned_to_me&state=merged&updated_after=${enc(since)}&per_page=100`, true)
     const deploys = new Map<number, Json | null>()
     const window = new Set<string>()
+    const envs = this.o.prod_environments
     for (const mr of merged.filter((m) => m.merged_at)) {
       const change = changeOf(mr, true)
       window.add(change.ref)
@@ -276,24 +291,22 @@ class Poll {
       this.add('change.merged', `${change.ref}:merged`, [change.ref, `commit:${sha}`], this.actor(mr.merged_by?.username), utc(mr.merged_at, now),
         { change, sha, merged_at: utc(mr.merged_at, now) })
       if (this.cursor.deployed.includes(change.ref) || this.cursor.unavailable.includes(change.ref)) continue
-      if (!deploys.has(mr.project_id)) {
-        const list: Json[] = await api(`projects/${mr.project_id}/deployments?environment=${enc(this.o.prod_environment)}&status=success&order_by=finished_at&sort=desc&per_page=1`)
-        deploys.set(mr.project_id, list[0] ?? null)
-      }
+      if (!deploys.has(mr.project_id)) deploys.set(mr.project_id, await this.latestProdDeploy(mr.project_id))
       const deploy = deploys.get(mr.project_id)
       if (!deploy) {
         this.cursor.unavailable.push(change.ref)
         this.add('deploy.unavailable', `${change.ref}:no-deploy`, [change.ref], 'self', now,
-          { change, env: this.o.prod_environment, reason: `the project has no deploy to ${this.o.prod_environment}` })
+          { change, env: envs.join(', '), reason: `the project has no deploy to an available environment named ${envs.join(' or ')}` })
         continue
       }
       // A deploy contains the MR when the merged commit is an ancestor of the deployed commit.
       const base: Json = await api(`projects/${mr.project_id}/repository/merge_base?refs[]=${sha}&refs[]=${deploy.sha}`)
       if (base.id !== sha) continue
       this.cursor.deployed.push(change.ref)
-      const deployRef = `deploy:${this.o.prod_environment}@${deploy.sha}`
+      const env = String(deploy.environment?.name)
+      const deployRef = `deploy:${env}@${deploy.sha}`
       this.add('deploy.succeeded', `${change.ref}:${deployRef}`, [change.ref, deployRef], this.actor(deploy.user?.username),
-        utc(deploy.deployable?.finished_at ?? deploy.updated_at, now), { change, env: this.o.prod_environment, sha: deploy.sha })
+        utc(deploy.deployable?.finished_at ?? deploy.updated_at, now), { change, env, sha: deploy.sha })
     }
     this.cursor.deployed = this.cursor.deployed.filter((r) => window.has(r))
     this.cursor.unavailable = this.cursor.unavailable.filter((r) => window.has(r))
@@ -303,9 +316,11 @@ class Poll {
 const repoKey = (change: Record<string, unknown>): string => String(change.repo ?? '')
 
 async function poll(options: Options, since: unknown): Promise<unknown> {
-  const cursor: Cursor = since && (since as Cursor).v === 1
-    ? (since as Cursor)
-    : { v: 1, open: [], ci_seen: [], threads_seen: [], deployed: [], unavailable: [] }
+  const old = since as Cursor | { v: number } | null
+  // Version 1 checked one environment name, so its `unavailable` list can hold MRs that did deploy.
+  const cursor: Cursor = old?.v === 2 ? (old as Cursor)
+    : old?.v === 1 ? { ...(old as unknown as Cursor), v: 2, unavailable: [] }
+    : { v: 2, open: [], ci_seen: [], threads_seen: [], deployed: [], unavailable: [] }
   const p = new Poll(options, cursor)
   p.me = await api('user')
   if (options.wants.rebase || options.wants.fix_ci || options.wants.comments || options.wants.delivery) {

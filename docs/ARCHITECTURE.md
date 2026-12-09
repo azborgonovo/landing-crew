@@ -108,7 +108,7 @@ There are two more states:
 
 The goal of a unit is the state where it stops. If `delivery.goal` is `auto` and the verify skill is set, the goal is `VERIFIED`. If `delivery.goal` is `auto` and the verify skill is empty, the goal is `DEPLOYED`. A reviewer unit stops at the merge or the close of the merge request.
 
-A unit at `MERGED` with no deploy of the production environment gets the mark `no production deploy`. A unit that stays at `MERGED` longer than `delivery.deployStuckMin` goes into one notification each day.
+A production environment is an available environment with a name in `codeHost.prodEnvironments`. A unit at `MERGED` with no deploy of a production environment gets the mark `no production deploy`. A unit that stays at `MERGED` longer than `delivery.deployStuckMin` goes into one notification each day.
 
 ## The intents
 

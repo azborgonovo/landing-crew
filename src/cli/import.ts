@@ -74,7 +74,7 @@ export function importDispatcherConfig(folder: string): Record<string, unknown> 
   set('codeHost.settleMin', num('SETTLE_MIN'), defaults.codeHost.settleMin)
   set('codeHost.reviewMinThreads', num('REVIEW_MIN_THREADS'), defaults.codeHost.reviewMinThreads)
   set('codeHost.rebaseBehindMin', num('REBASE_BEHIND_MIN'), defaults.codeHost.rebaseBehindMin)
-  set('codeHost.prodEnvironment', v.PROD_ENVIRONMENT ?? '', defaults.codeHost.prodEnvironment)
+  set('codeHost.prodEnvironments', v.PROD_ENVIRONMENT ? [v.PROD_ENVIRONMENT] : defaults.codeHost.prodEnvironments, defaults.codeHost.prodEnvironments)
   set('tracker.triageQuery', v.TRIAGE_JQL ?? '', defaults.tracker.triageQuery)
   set('tracker.triageDoneMarker', v.TRIAGE_DONE_MARKER ?? '', defaults.tracker.triageDoneMarker)
   set('delivery.verifyAfterMin', num('VERIFY_AFTER_MIN'), defaults.delivery.verifyAfterMin)

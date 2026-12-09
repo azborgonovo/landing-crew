@@ -3,7 +3,8 @@
     "group": "my-group",
     "root": "~/code/my-group",
     "botUsername": "review-bot",
-    "botSummaryMarker": "Review summary"
+    "botSummaryMarker": "Review summary",
+    "prodEnvironments": ["production", "prod"]
   },
   "tracker": {
     "triageQuery": "project = PROJ AND assignee = currentUser() AND statusCategory != Done"
