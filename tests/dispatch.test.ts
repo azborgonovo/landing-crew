@@ -197,6 +197,14 @@ describe('Dispatch boundary tests', () => {
     assert.ok(later.types.includes('run.notified'))
   })
 
+  test('a poll that fails logs the reason and holds the lease', async () => {
+    const runtime = new FakeRuntime()
+    runtime.pollError = new AdapterError('unavailable', 'orca is not installed or not on the PATH')
+    const r = await run({ events: [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })], runtime })
+    assert.deepEqual(r.types, ['run.unknown'])
+    assert.match(r.logs.join('\n'), /trying again on the next tick: orca is not installed or not on the PATH/)
+  })
+
   test('follow_only_starts_nothing', async () => {
     const r = await run({ intents: [intent('rebase')], followOnly: true })
     assert.equal(r.runtime!.ops('start').length, 0)

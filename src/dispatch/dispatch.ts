@@ -132,23 +132,25 @@ class Runs {
         continue
       }
       let poll: RunPoll
+      let why = 'the runtime gave no state'
       try {
         poll = await runtime.poll(lease.started.handle)
       } catch (err) {
         if (err instanceof AdapterError && err.kind === 'invalid') this.broken(`the runtime answered in an unknown shape: ${err.message}`)
         poll = { state: 'unknown' }
+        why = (err as Error).message
       }
-      await this.follow(lease, poll)
+      await this.follow(lease, poll, why)
     }
   }
 
-  private async follow(lease: Lease, poll: RunPoll): Promise<void> {
+  private async follow(lease: Lease, poll: RunPoll, why: string): Promise<void> {
     const l = lease.started
     const what = `${this.label(lease)} session for ${l.url ?? l.unit}`
     if (poll.state === 'unknown') {
       if (!lease.unknownSince) {
         this.emit('run.unknown', lease, { lease: l.lease })
-        this.input.log(`Could not read the state of the ${what}, trying again on the next tick`)
+        this.input.log(`Could not read the state of the ${what}, trying again on the next tick: ${why}`)
       } else if (ms(this.now) - ms(lease.unknownSince) > minutes(this.c.jobTimeoutMin)) {
         this.once(lease, 'unknown', `Claude ${this.label(lease)} session unknown`, `${l.url}: the runtime gave no state for ${this.c.jobTimeoutMin} min`)
       }

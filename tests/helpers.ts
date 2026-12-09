@@ -102,6 +102,7 @@ export class FakeRuntime implements RuntimePort {
   untracked: UntrackedSession[] = []
   sweepError: Error | null = null
   startError: Error | null = null
+  pollError: Error | null = null
   private next = 0
 
   async start(spec: RunSpec): Promise<{ handle: string }> {
@@ -112,6 +113,7 @@ export class FakeRuntime implements RuntimePort {
 
   async poll(handle: string): Promise<RunPoll> {
     this.calls.push({ op: 'poll', args: [handle] })
+    if (this.pollError) throw this.pollError
     return this.polls.get(handle) ?? { state: 'working' }
   }
 

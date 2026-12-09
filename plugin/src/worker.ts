@@ -3,7 +3,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { decide, inScope, MAX_REASON, readSnapshot, workspacePath } from './guard.ts'
@@ -19,6 +19,12 @@ const expandHome = (path: string) => path.trim().replace(/^~(?=$|\/)/, homedir()
 const clone = () => expandHome(settings.clone) || CLONE
 const dataDir = () => expandHome(settings.dataDir) || clone()
 const cli = () => join(clone(), 'bin', 'landing-crew')
+/** The environment of a landing-crew command: its Orca adapter must find the orca command that this worker uses. */
+export function commandEnv(env: NodeJS.ProcessEnv, orca: string, data: string): NodeJS.ProcessEnv {
+  const folder = orca.includes('/') ? dirname(orca) : null
+  const path = env.PATH ?? ''
+  return { ...env, LANDING_CREW_DATA: data, ...(folder && !path.split(delimiter).includes(folder) ? { PATH: path ? `${folder}${delimiter}${path}` : folder } : {}) }
+}
 const quote = (text: string) => (/^[\w@%+=:,./~-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`)
 /** The command that the developer types in a session to approve a call that the guard stopped. */
 const allowCommand = () =>
@@ -38,7 +44,7 @@ function run(args: string[]): Promise<{ ok: boolean; [key: string]: unknown }> {
   const problem = folderProblem()
   if (problem) return Promise.resolve({ ok: false, error: problem })
   return new Promise((resolve) => {
-    execFile(settings.node, [cli(), ...args], { env: { ...process.env, LANDING_CREW_DATA: dataDir() }, timeout: 60_000 }, (err, stdout) => {
+    execFile(settings.node, [cli(), ...args], { env: commandEnv(process.env, orcaBin(), dataDir()), timeout: 60_000 }, (err, stdout) => {
       try {
         resolve(JSON.parse(stdout) as { ok: boolean })
       } catch {
@@ -62,7 +68,7 @@ function followNow(): void {
   }
   following = true
   const child = spawn(settings.node, [cli(), 'tick', '--follow-only'], {
-    env: { ...process.env, LANDING_CREW_DATA: dataDir() }, detached: true, stdio: 'ignore'
+    env: commandEnv(process.env, orcaBin(), dataDir()), detached: true, stdio: 'ignore'
   })
   const done = () => {
     following = false

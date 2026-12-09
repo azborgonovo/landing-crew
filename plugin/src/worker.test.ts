@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
+import { commandEnv } from './worker'
 
 test('a folder without the landing-crew command fails with the setting to fix', async () => {
   const worker = await mountWorker(main, { host: mockHost({ settings: { clone: '/no/such/clone.', node: 'node' } }) })
@@ -25,4 +26,15 @@ test('an answer with a wrong folder fails with the setting to fix', async () => 
   assert.equal(answer.ok, false)
   assert.match(answer.error, /Set it to the full path of your landing-crew clone/)
   await worker.deactivate()
+})
+
+test('a landing-crew command finds the orca command of the worker on its PATH', () => {
+  const env = commandEnv({ PATH: '/usr/bin:/bin' }, '/Applications/Orca.app/bin/orca', '/data')
+  assert.equal(env.PATH, '/Applications/Orca.app/bin:/usr/bin:/bin')
+  assert.equal(env.LANDING_CREW_DATA, '/data')
+})
+
+test('a bare orca command leaves the PATH as it is', () => {
+  assert.equal(commandEnv({ PATH: '/usr/bin' }, 'orca', '/data').PATH, '/usr/bin')
+  assert.equal(commandEnv({ PATH: '/opt/orca:/usr/bin' }, '/opt/orca/orca', '/data').PATH, '/opt/orca:/usr/bin')
 })
