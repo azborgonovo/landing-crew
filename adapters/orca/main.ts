@@ -90,9 +90,32 @@ async function tail(handle: string, limit: number): Promise<string[]> {
   return (out.result?.terminal?.tail ?? []).map(String)
 }
 
+/** Lines of Claude's screen that are not part of what the agent said: rules, the prompt, and the footer. */
+const CHROME = /^\s*([─━]+|❯.*|⏵.*|\?\s+for shortcuts.*|esc to interrupt.*|✻ .*)$/
+
+/** What the agent last said, for a person: Claude's recap when it shows one, else the start of its last message. */
+function lastWords(lines: string[]): string {
+  const said = lines.filter((l) => !CHROME.test(l))
+  const block = (from: number) => {
+    const out = [said[from]!]
+    for (const l of said.slice(from + 1)) {
+      if (!/^\s/.test(l) || /^\s*⎿/.test(l)) break
+      out.push(l)
+    }
+    return out.map((l) => l.trim()).join(' ')
+  }
+  const recap = said.findLastIndex((l) => l.startsWith('※ recap:'))
+  const message = said.findLastIndex((l) => l.startsWith('⏺ ') && !l.startsWith('⏺ Agent "'))
+  const text = recap > message
+    ? block(recap).replace(/^※ recap:\s*/, '').replace(/\s*\(turn off recaps in \/config\)\s*$/, '')
+    : message >= 0 ? block(message).replace(/^⏺\s*/, '') : (said.at(-1)?.trim() ?? '')
+  return text.length > 300 ? `${text.slice(0, 299)}…` : text
+}
+
 /** Claude stops the same way after a question and after a finished task, so the end of the terminal tells them apart. */
 async function bareOutcome(handle: string, o: Options): Promise<unknown> {
-  const lines = (await tail(handle, 300)).filter((l) => l.trim() !== '').slice(-60)
+  const lines = (await tail(handle, 300)).filter((l) => l.trim() !== '' && !CHROME.test(l)).slice(-60)
+  // The footer changes while the session waits, so the key leaves it out, and one question stays one question.
   const key = hash(handle + lines.join('\n'))
   if (o.outcome_pattern) {
     const pattern = new RegExp(o.outcome_pattern)
@@ -101,7 +124,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
         if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
         if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
-        return { state: 'needs_input', question: { id: `idle:${key}`, text: line.trim() } }
+        return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(lines) } }
       }
     }
   }
@@ -115,8 +138,8 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
     verdict = r.code === 0 && r.stdout.trim() === 'DONE' ? 'DONE' : 'INPUT'
     writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, verdict]])))
   }
-  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: lines.at(-1)?.trim() ?? '' }
-  return { state: 'needs_input', question: { id: `idle:${key}`, text: lines.at(-1)?.trim() ?? '' } }
+  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: lastWords(lines) }
+  return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(lines) } }
 }
 
 const isGone = (show: Json): boolean => {

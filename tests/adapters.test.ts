@@ -15,7 +15,7 @@ interface Route { match: string; code?: number; stdout?: unknown; stderr?: strin
 async function call(name: string, bin: string, routes: Route[], request: unknown, dir = tempDir()) {
   writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes))
   const env = {
-    [`LANDING_CREW_BIN_${bin.toUpperCase()}`]: FAKE, FAKE_ROUTES: join(dir, 'routes.json'), FAKE_CALLS: join(dir, 'calls.txt'),
+    ...Object.fromEntries(bin.split(',').map((b) => [`LANDING_CREW_BIN_${b.toUpperCase()}`, FAKE])), FAKE_ROUTES: join(dir, 'routes.json'), FAKE_CALLS: join(dir, 'calls.txt'),
     LANDING_CREW_ADAPTER_STATE: join(dir, 'adapters'), CLAUDE_CONFIG_DIR: join(dir, 'claude')
   }
   const calls = () => readFileSync(join(dir, 'calls.txt'), 'utf8').trim().split('\n')
@@ -196,6 +196,32 @@ describe('AgentRuntime adapter contract tests', () => {
   const closed: Route = { match: '^terminal show', stdout: { ok: false, error: { code: 'terminal_handle_stale' } } }
   const idle: Route = { match: '^terminal wait', stdout: { ok: true } }
   const busy: Route = { match: '^terminal wait', stdout: { ok: false, error: { code: 'timeout' } } }
+
+  const screen = (lines: string[]): Route => ({ match: '^terminal read', stdout: { ok: true, result: { terminal: { tail: lines } } } })
+  const footer = ['─'.repeat(40), '❯', '─'.repeat(40), '  ⏵⏵ auto mode on (shift+tab to cycle) · ← 1 agent']
+  const ask = (answer: string): Route => ({ match: '^-p', stdout: answer })
+  const pollBare = { op: 'poll', handle: 'terminal:t1', options: { outcome_pattern: '', outcome_model: 'haiku', outcome_prompt_file: fileURLToPath(new URL('../outcome-prompt.txt', import.meta.url)) } }
+
+  test('a waiting session asks with the recap of Claude, and not with its footer', async () => {
+    const lines = ['⏺ I need these from you:', '  1. Check the flag.', '⏺ Agent "Collect evidence" finished · 1m 4s',
+      '※ recap: We check the change in production. Next, please', '  check the flag, and send me the result. (turn off recaps in /config)', ...footer]
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(lines), ask('INPUT')], pollBare)
+    assert.equal(answer!.state, 'needs_input')
+    assert.equal((answer!.question as { text: string }).text, 'We check the change in production. Next, please check the flag, and send me the result.')
+  })
+
+  test('with no recap, a waiting session asks with its last message', async () => {
+    const lines = ['⏺ Pushed the fix.', '⏺ Should I also rebase the branch?', '  It is 3 commits behind.', '  ⎿  Stop says: ok', ...footer]
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(lines), ask('INPUT')], pollBare)
+    assert.equal((answer!.question as { text: string }).text, 'Should I also rebase the branch? It is 3 commits behind.')
+  })
+
+  test('a change in the footer alone keeps the same question', async () => {
+    const lines = ['⏺ Should I rebase?']
+    const first = await call('orca', 'orca,claude', [terminal({}), idle, screen([...lines, ...footer]), ask('INPUT')], pollBare)
+    const second = await call('orca', 'orca,claude', [terminal({}), idle, screen([...lines, '─'.repeat(40), '❯', '  ⏵⏵ auto mode on']), ask('INPUT')], pollBare)
+    assert.equal((first.answer!.question as { id: string }).id, (second.answer!.question as { id: string }).id)
+  })
 
   test('a terminal without a tab that stopped is lost', async () => {
     const { answer } = await call('orca', 'orca', [terminal({ orphaned: true }), idle], poll('terminal:t1'))
