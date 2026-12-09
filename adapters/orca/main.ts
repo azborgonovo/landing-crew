@@ -131,6 +131,10 @@ function lastWords(handle: string, lines: string[]): string {
   return message >= 0 ? block(lines, message).join(' ').replace(/^⏺\s*/, '') : (lines.at(-1) ?? '')
 }
 
+/** Text without links and Markdown marks, for one line in the panel. */
+const plain = (text: string): string =>
+  text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<?https?:\/\/[^\s<>]*[^\s<>.,;:!?)]>?/g, '').replace(/[*_`#>]+/g, '').replace(/\s+/g, ' ').trim()
+
 const MODEL_FLAGS = ['--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence']
 
 /** One short line of what a waiting session asks. Null when the summary is off or the model gave nothing. */
@@ -141,8 +145,8 @@ async function summarize(id: string, words: string, o: Options): Promise<string 
   const r = await exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(o.outcome_summary_prompt_file, 'utf8')],
     { input: words.slice(0, 4000), timeoutMs: 60_000 })
   const line = r.code === 0 ? (r.stdout.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '') : ''
-  const summary = line.replace(/^["'`]+|["'`]+$/g, '').replace(/\.$/, '').trim()
-  const short = summary.length > 80 ? `${summary.slice(0, 79)}…` : summary
+  const summary = plain(line).replace(/^["'`]+|["'`]+$/g, '').replace(/\.$/, '').trim()
+  const short = summary.length > 60 ? `${summary.slice(0, 59)}…` : summary
   // A failed call is kept too, so one question costs one call, and the panel shows the question itself.
   writeFileSync(SUMMARY_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [id, short]])))
   return short || null

@@ -99,6 +99,16 @@ function Links({ id, mr, item }: { id: string; mr: string | null; item: string |
   )
 }
 
+const GIST_MAX = 120
+
+/** The first sentence of a question, without links or Markdown marks, for one glance. */
+export function gist(question: string): string {
+  const text = question.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<?https?:\/\/[^\s<>]*[^\s<>.,;:!?)]>?/g, '').replace(/[*_`#>]+/g, '')
+    .replace(/\s+/g, ' ').replace(/\s+([:.,;?!])/g, '$1').replace(/[:;,]+([.?!])/g, '$1').trim()
+  const first = /^.+?[.?!](?=\s|$)/.exec(text)?.[0] ?? text
+  return first.length > GIST_MAX ? `${first.slice(0, GIST_MAX - 1)}…` : first
+}
+
 const isLong = (r: Run): boolean => r.status === 'working' && Date.now() - Date.parse(r.started_at) > LONG_RUN_MS
 
 type Look = { label: string; tone: Tone; icon: IconName; rank: number }
@@ -136,8 +146,8 @@ function RunItem({ run }: { run: Run }) {
           )}
         </Row>
         {run.summary ? <Text size="sm" weight="medium">{run.summary}</Text>
-          : run.question ? <Text size="sm">{run.question.slice(0, 300)}</Text> : null}
-        {run.summary && run.question ? (
+          : run.question ? <Text size="sm">{gist(run.question)}</Text> : null}
+        {run.question && (run.summary || gist(run.question) !== run.question) ? (
           <Collapsible key={`details-${run.lease}`} title="Details">
             <Text size="xs" muted>{run.question}</Text>
           </Collapsible>

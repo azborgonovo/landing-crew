@@ -1,6 +1,7 @@
 // Runs the panel in Node with canned engine answers.
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
+import { gist } from './panel'
 
 const mr = (n: number) => `https://gitlab.example/g/app/-/merge_requests/${n}`
 const item = 'https://tracker.example/browse/PROJ-7'
@@ -251,4 +252,20 @@ test('an agent without a summary shows its question, and no Details', async () =
   assert.ok(view.find({ text: 'Push the fix to the MR branch?' }))
   assert.equal(view.find({ testId: 'details-l1' }), null)
   await view.unmount()
+})
+
+test('a question without a summary shows its first sentence, without links, and the rest under Details', async () => {
+  const long = 'I fixed the review thread on [the MR](https://gitlab.example/g/app/-/merge_requests/2): https://gitlab.example/x. **Tests** pass. Should I push?'
+  const asking = { ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, question: long } : r)) }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => asking } }) })
+  assert.ok(view.find({ type: 'Text', text: 'I fixed the review thread on the MR.' }))
+  assert.equal(view.find({ type: 'Text', text: /https:/ }), null)
+  await view.toggle({ testId: 'details-l1' })
+  assert.ok(view.find({ type: 'Text', text: long }))
+  await view.unmount()
+})
+
+test('a gist is at most 120 characters', () => {
+  assert.equal(gist(`${'word '.repeat(40)}end.`).length, 120)
+  assert.equal(gist('Push the fix? Tests pass.'), 'Push the fix?')
 })

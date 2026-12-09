@@ -245,8 +245,8 @@ describe('AgentRuntime adapter contract tests', () => {
   })
 
   const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }
-  const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 60 characters', stdout, code })
-  const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 60 characters')).length
+  const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 50 characters', stdout, code })
+  const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 50 characters')).length
   const rebase = ['⏺ Should I rebase the branch?', '  It is 3 commits behind.', ...footer]
 
   test('a waiting session gets one short line of what you must do, next to its question', async () => {
@@ -261,6 +261,12 @@ describe('AgentRuntime adapter contract tests', () => {
     const { answer, calls } = await call('orca', 'orca,claude', routes, summaryPoll, dir)
     assert.equal((answer!.question as { summary: string }).summary, 'Approve the rebase')
     assert.equal(summaryCalls(calls), 1)
+  })
+
+  test('a summary loses its links and Markdown', async () => {
+    const line = 'Review the **fix** in [the MR](https://gitlab.example/g/app/-/merge_requests/129) https://gitlab.example/x'
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized(line), ask('INPUT')], summaryPoll)
+    assert.equal((answer!.question as { summary: string }).summary, 'Review the fix in the MR')
   })
 
   test('a failed summary call leaves the question without a summary', async () => {
