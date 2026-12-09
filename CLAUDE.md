@@ -15,6 +15,17 @@ landing-crew is a delivery controller. A clock runs `landing-crew tick` every 5 
 - Do not write to `state/` or `logs/` of the clone that the live clock job runs from. Tests use a temporary data folder (`LANDING_CREW_DATA`).
 - Do not load or approve the Orca plugin in `plugin/`. The owner does this.
 
+## Orca plugin UI
+
+When you add or change a view in `plugin/`, follow the UI standards of Orca, so that the panel looks like a native part of the Orca sidebar.
+
+- Build the panel only from the components of the `orca` module, such as `List`, `ListItem`, `Badge`, `Collapsible`, `Callout`, and `EmptyState`. Do not add custom HTML, CSS, colors, or fonts.
+- Use the `Tone`, `IconName`, size, and gap values that Orca gives. Do not invent new values.
+- Show a list of items as `ListItem` rows, as the native Orca sidebar does. Use `Collapsible` for content that is secondary, and `Callout` for a warning or an error.
+- Before you write a new pattern, read the typings that `orca plugin types` writes to `plugin/.orca/types`, and use the component that Orca offers for that job.
+- Run `orca plugin check .` in `plugin/`. Then look at the panel with `orca plugin shot . --panel landing-crew-inbox --scenario busy --theme light`, and again with `--theme dark`.
+- Add a scenario to `plugin/src/panel.check.ts` for each new state of the panel.
+
 ## No personal or company data
 
 This repository is public. Never commit data that belongs to a person, a team, or a company. This rule applies to code, tests, documentation, and commit messages.
