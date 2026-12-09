@@ -26,7 +26,7 @@ You answer the agents in their own sessions. The agents do the rebases, the pipe
 - **Trust that you give step by step.** Each step has a blast class. Risky steps always wait for you. Safe steps earn trust after clean outcomes.
 - **A guard on each tool call.** An Orca plugin stops risky agent calls, such as a force-push, before they run.
 - **Your work comes first.** landing-crew does not start a session on a branch that has your uncommitted work or an open agent.
-- **A panel in Orca.** See each agent at work and the units that are stuck. Open a session, its MR, or its work item from the sidebar.
+- **A panel in Orca.** See each agent at work, the completed runs, and the units that are stuck. Open a session, its MR, or its work item from the sidebar.
 
 <p align="center">
   <img src="docs/images/panel.png" alt="The Landing crew panel in Orca. It shows the agents at work, an agent that needs you, the completed runs, and the stuck units." width="380">
@@ -67,6 +67,7 @@ flowchart LR
     D -->|ask first| C[Start or skip<br/>in the panel]
     C -->|start| R
     R -.->|asks you| Y[You answer<br/>in the session]
+    R -->|finishes| F[Completed<br/>closes when idle]
 ```
 
 Each tick does these steps:
@@ -77,7 +78,7 @@ Each tick does these steps:
 4. It decides for each step: start it, start it and tell you, or ask you first.
 5. It starts a session for each approved step, and it follows the open sessions.
 
-A work unit has at most one session at a time.
+A work unit has at most one session at a time. When an agent changes its status, the Orca plugin starts a short tick that only follows the sessions, so the panel shows the change at once. landing-crew closes a completed session after 30 minutes without activity.
 
 ### What it handles
 
@@ -99,7 +100,7 @@ Each kind of step has a blast class from 1 to 7. The class tells how far a mista
 - A step of class 5 or higher always waits for your answer.
 - A step of a lower class earns trust after clean outcomes, per kind, repository, and skill.
 
-A step of class 5 or higher waits under "Stuck units" in the panel, with "Start" and "Skip". If nobody answers in 24 hours, the step is skipped.
+A step that waits for your answer shows under "Stuck units" in the panel, with "Start" and "Skip". If nobody answers in 24 hours, the step is skipped.
 
 When an agent needs you during its work, it asks in its own session. The panel marks the agent "Needs you", and "Open session" takes you there.
 
