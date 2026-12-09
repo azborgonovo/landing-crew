@@ -43,7 +43,7 @@ test('finished agents show under a Finished heading, hidden until you expand the
   assert.ok(view.find({ text: 'Finished missions (1)' }))
   await view.press({ testId: 'toggle-finished' })
   assert.ok(view.find({ label: 'app!8 · rebase' }))
-  assert.ok(view.find({ type: 'Badge', text: 'Finished' }))
+  assert.ok(view.find({ type: 'Badge', text: 'Completed' }))
   await view.press({ testId: 'toggle-finished' })
   assert.equal(view.find({ label: 'app!8 · rebase' }), null)
   await view.unmount()

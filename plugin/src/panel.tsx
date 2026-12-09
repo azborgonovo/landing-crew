@@ -109,7 +109,7 @@ const look = (r: Run): Look =>
     : r.status === 'unknown' ? { label: 'State unknown', tone: 'warning', icon: 'warning', rank: 2 }
     : isLong(r) ? { label: 'Long run', tone: 'warning', icon: 'activity', rank: 3 }
     : r.status === 'working' ? { label: 'Working', tone: 'neutral', icon: 'agent', rank: 4 }
-    : { label: 'Finished', tone: 'success', icon: 'check', rank: 5 }
+    : { label: 'Completed', tone: 'success', icon: 'check', rank: 5 }
 
 const needsYou = (r: Run): boolean => look(r).rank <= 2
 const isFinished = (r: Run): boolean => r.status === 'finished'
