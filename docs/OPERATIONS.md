@@ -66,7 +66,7 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 - "Open MR" and "Open work item", for each one that the run has.
 - "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
 
-"Finished" shows the runs that finished, with the badge "Finished". The section is collapsed when the panel opens. A finished run stays in it until landing-crew closes its session.
+"Finished" shows the runs that finished, with the badge "Finished". The list is hidden when the panel opens. Press the expand button beside the heading to show it. The panel hides the section when no run finished. A finished run stays in it until landing-crew closes its session.
 
 "State unknown" means that the last tick could not read the state of the session. `logs/landing-crew.log` gives the reason. The plugin puts the folder of its "Orca command" on the PATH of each landing-crew command that it starts, so that the Orca adapter finds `orca`.
 

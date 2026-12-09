@@ -12,6 +12,7 @@ const loading = atom(false)
 const error = atom<string | null>(null)
 const busy = atom<string | null>(null)
 const confirmStop = atom<string | null>(null)
+const showFinished = atom(false)
 
 /** A session that works longer than this gets a warning. */
 const LONG_RUN_MS = 90 * 60_000
@@ -279,9 +280,20 @@ export default function Panel() {
               : <EmptyState title="No agents at work" description="An agent shows here when landing-crew starts a session." icon="bot" />}
           </Stack>
           {finished.length ? (
-            <Collapsible key="finished" title={`Finished (${finished.length})`}>
-              <List label="Finished agents">{finished.map((r: Run) => <RunItem run={r} />)}</List>
-            </Collapsible>
+            <Stack gap="xs">
+              <Row justify="between" align="center">
+                <Heading level={3}>{`Finished (${finished.length})`}</Heading>
+                <IconButton
+                  key="toggle-finished"
+                  icon={read(showFinished) ? 'collapse' : 'expand'}
+                  label={read(showFinished) ? 'Hide finished agents' : 'Show finished agents'}
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => set(showFinished, !read(showFinished))}
+                />
+              </Row>
+              {read(showFinished) ? <List label="Finished agents">{finished.map((r: Run) => <RunItem run={r} />)}</List> : null}
+            </Stack>
           ) : null}
           {waiting.length + stuck.length ? (
             <Stack gap="xs">
