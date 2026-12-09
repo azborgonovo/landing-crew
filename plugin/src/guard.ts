@@ -12,11 +12,19 @@ export interface ToolEvent {
   input: unknown
 }
 
+/** Orca refuses a deny reason that is longer than this. */
+export const MAX_REASON = 500
+
 /** `allowCommand` is the command that the developer types, with the guard-call after it. */
 export function askReason(rule: string, call: string, allowCommand: string): string {
-  return `landing-crew guard: this call needs the approval of the developer (${rule}). Do not look for another way to do it. ` +
-    `Tell the developer in this session what you want to do and why. Ask them to approve it by typing \`! ${allowCommand} ${call}\`, then end your turn. ` +
+  const say = (why: string, command: string) =>
+    `landing-crew guard: this call needs the approval of the developer (${why}). Do not try another way. ` +
+    `Explain the call in this session, ask the developer to type \`! ${command} ${call}\`, then end your turn. ` +
     'Repeat the exact same call only after the developer approved it.'
+  const full = say(rule, allowCommand)
+  if (full.length <= MAX_REASON) return full
+  const short = say(rule, 'landing-crew allow')
+  return short.length <= MAX_REASON ? short : say(rule.slice(0, rule.length - (short.length - MAX_REASON) - 1) + '…', 'landing-crew allow')
 }
 
 export const callHash = (tool: string, input: unknown): string =>

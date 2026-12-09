@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { decide, readSnapshot } from './guard.ts'
+import { decide, MAX_REASON, readSnapshot } from './guard.ts'
 import type { Status } from './protocol.ts'
 import { focusSession, openSessions } from './session.ts'
 import { watchFolder, type FolderWatch } from './watch.ts'
@@ -103,7 +103,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const snapshot = readSnapshot(join(dataDir(), 'state', 'guard-rules.json')) as { scope?: { workspaces?: string[] } } | null
     if (snapshot?.scope?.workspaces) knownScope = snapshot.scope.workspaces
     const decision = decide(event, snapshot, Date.now(), knownScope, allowCommand())
-    return decision.deny ? { deny: decision.deny } : undefined
+    return decision.deny ? { deny: decision.deny.slice(0, MAX_REASON) } : undefined
   })
 
   orca.panels.handle('inbox.status', async () => {

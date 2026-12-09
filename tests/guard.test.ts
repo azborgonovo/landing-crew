@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { buildSnapshot } from '../src/autonomy/index.ts'
-import { decide, type ToolEvent } from '../plugin/src/guard.ts'
+import { askReason, decide, MAX_REASON, type ToolEvent } from '../plugin/src/guard.ts'
 import { at, policy, T0 } from './helpers.ts'
 
 const SCOPE = '/work/automations'
@@ -52,6 +52,17 @@ describe('Guard unit tests', () => {
     assert.match(out.deny!, /in this session/)
     assert.match(out.deny!, /`! \/opt\/landing-crew\/bin\/landing-crew allow [0-9a-f]{16}`/)
     assert.doesNotMatch(out.deny!, /orchestration/)
+  })
+
+  test('an ask reason fits the 500 characters that Orca takes, and always names the call', () => {
+    const s = buildSnapshot([], at(0), policy())
+    const longPath = `/Users/someone/${'deep/'.repeat(60)}landing-crew/bin/landing-crew allow`
+    const out = decide(event('Edit', { file_path: 'db/migrations/1.sql' }), s, T0, null, longPath)
+    assert.ok(out.deny!.length <= MAX_REASON, String(out.deny!.length))
+    assert.match(out.deny!, /`! landing-crew allow [0-9a-f]{16}`/)
+    const reason = askReason('x'.repeat(600), '0123456789abcdef', 'landing-crew allow')
+    assert.ok(reason.length <= MAX_REASON)
+    assert.match(reason, /0123456789abcdef/)
   })
 
   test('an agent call to the approval command is denied', () => {
