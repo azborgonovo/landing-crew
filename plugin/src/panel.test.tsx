@@ -237,31 +237,27 @@ test('dismiss hides an error', async () => {
   await view.unmount()
 })
 
-test('an agent with a summary shows the summary, and its question under Details', async () => {
+test('an agent with a summary shows only the summary', async () => {
   const summed = { ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, summary: 'Approve the push of the fix' } : r)) }
   const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => summed } }) })
   assert.ok(view.find({ text: 'Approve the push of the fix' }))
   assert.equal(view.find({ type: 'Text', text: 'Push the fix to the MR branch?' }), null)
-  await view.toggle({ testId: 'details-l1' })
-  assert.ok(view.find({ type: 'Text', text: 'Push the fix to the MR branch?' }))
+  assert.equal(view.find({ type: 'Collapsible' }), null)
   await view.unmount()
 })
 
-test('an agent without a summary shows its question, and no Details', async () => {
+test('an agent without a summary shows its question', async () => {
   const view = await mount(panel, { host: host() })
   assert.ok(view.find({ text: 'Push the fix to the MR branch?' }))
-  assert.equal(view.find({ testId: 'details-l1' }), null)
   await view.unmount()
 })
 
-test('a question without a summary shows its first sentence, without links, and the rest under Details', async () => {
+test('a question without a summary shows only its first sentence, without links', async () => {
   const long = 'I fixed the review thread on [the MR](https://gitlab.example/g/app/-/merge_requests/2): https://gitlab.example/x. **Tests** pass. Should I push?'
   const asking = { ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, question: long } : r)) }
   const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => asking } }) })
   assert.ok(view.find({ type: 'Text', text: 'I fixed the review thread on the MR.' }))
-  assert.equal(view.find({ type: 'Text', text: /https:/ }), null)
-  await view.toggle({ testId: 'details-l1' })
-  assert.ok(view.find({ type: 'Text', text: long }))
+  assert.equal(view.find({ type: 'Text', text: /https:|Should I push/ }), null)
   await view.unmount()
 })
 

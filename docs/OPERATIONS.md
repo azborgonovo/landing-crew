@@ -61,7 +61,7 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 "Dispatched agents" shows a row for each open session that did not finish. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, and the other agents at work. A row has these parts:
 
 - A badge: "Needs you", "Failed", "State unknown", "Long run" (more than 90 minutes), or "Working".
-- What the agent asks, if it needs you: one short line of what you must do, with the full question under "Details". The short line has no links. If landing-crew has no short line, the row shows the first sentence of the question, without links. You answer it in the session.
+- What the agent asks, if it needs you: one short line of what you must do, without links. If landing-crew has no short line, the row shows the first sentence of the question. You read the full question and answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.
 - "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.

@@ -2,7 +2,7 @@
 // It reads only through the landing-crew Engine API, which serves snapshots, so it opens with no
 // wait on GitLab or Jira. You answer a session in the session itself, so the panel has no answers for runs.
 import {
-  atom, Badge, Button, Callout, Collapsible, EmptyState, Heading, IconButton, List, ListItem, plugin, read,
+  atom, Badge, Button, Callout, EmptyState, Heading, IconButton, List, ListItem, plugin, read,
   RelativeTime, Row, set, shell, Skeleton, Spinner, Stack, Text, type IconName, type PanelContext, type Tone
 } from 'orca'
 import type { Card as DecisionCard, Run, Status, Unit } from './protocol.ts'
@@ -147,11 +147,6 @@ function RunItem({ run }: { run: Run }) {
         </Row>
         {run.summary ? <Text size="sm" weight="medium">{run.summary}</Text>
           : run.question ? <Text size="sm">{gist(run.question)}</Text> : null}
-        {run.question && (run.summary || gist(run.question) !== run.question) ? (
-          <Collapsible key={`details-${run.lease}`} title="Details">
-            <Text size="xs" muted>{run.question}</Text>
-          </Collapsible>
-        ) : null}
         {run.reason ? <Text size="xs" muted>{run.reason}</Text> : null}
         {confirming ? (
           <Row gap="xs" align="center" justify="between" wrap>
