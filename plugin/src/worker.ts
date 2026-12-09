@@ -43,6 +43,12 @@ function run(args: string[]): Promise<{ ok: boolean; [key: string]: unknown }> {
   })
 }
 
+function followNow(): void {
+  spawn(settings.node, [cli(), 'tick', '--follow-only'], {
+    env: { ...process.env, LANDING_CREW_DATA: dataDir() }, detached: true, stdio: 'ignore'
+  }).unref()
+}
+
 async function loadSettings(orca: OrcaWorkerApi): Promise<void> {
   const all = (await orca.settings.get()) as Record<string, unknown>
   settings.clone = typeof all.clone === 'string' ? all.clone : ''
@@ -96,12 +102,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('inbox.answer', async ({ id, option }) => {
     await ready
     const answer = await run(['api', 'answer', JSON.stringify({ id, option, by: 'panel' })])
-    if (answer.ok) {
-      // Send the answer to its session now, and not on the next tick.
-      spawn(settings.node, [cli(), 'tick', '--follow-only'], {
-        env: { ...process.env, LANDING_CREW_DATA: dataDir() }, detached: true, stdio: 'ignore'
-      }).unref()
-    }
+    // Send the answer to its session now, and not on the next tick.
+    if (answer.ok) followNow()
+    return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
+  })
+
+  orca.panels.handle('inbox.stop', async ({ lease }) => {
+    await ready
+    const answer = await run(['api', 'stop', JSON.stringify({ lease })])
+    if (answer.ok) followNow()
     return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
   })
 

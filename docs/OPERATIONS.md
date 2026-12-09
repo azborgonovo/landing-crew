@@ -50,9 +50,18 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
-If you press a running agent, Orca shows the terminal of its session. The run status does not matter: a failed run can keep a live terminal. If Orca cannot show the terminal, for example because the terminal closed, the merge request opens instead. If the run also has no merge request, the panel shows the reason. `orca plugin logs local.landing-crew` shows the reason of each press that failed.
+The panel shows a card for each running agent. The agents that need you come first, then the agents in an unknown state, then the long runs, and then the other agents at work. A card has these parts:
 
-If a session asks the question of a decision, and Orca still has its terminal open, the decision shows an "Open session" link to that terminal. When the panel loads, the plugin asks Orca which terminals are open. If Orca does not answer, the link shows, and a press on it acts as a press on a running agent. The "Open" link of a decision, and a press on a stuck unit, open the merge request in your browser. Orca asks you to allow the GitLab host on the first press.
+- A badge: "Needs you", "State unknown", "Long run" (more than 90 minutes), or "Working".
+- "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
+- "Open" and the name of the merge request, if the run has one.
+- "Stop". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
+
+A run that finished or failed moves to the "Ended runs" section, which is closed when the panel opens. Its card has the outcome and the links, but no "Stop". A failed run can keep an open terminal, so you can still read what went wrong.
+
+When the panel loads, the plugin asks Orca which terminals are open. If Orca does not answer, "Open session" shows on each run that has a session. If Orca then cannot show the terminal, the panel shows the reason. `orca plugin logs local.landing-crew` shows the reason of each press that failed.
+
+If a session asks the question of a decision, and Orca still has its terminal open, the decision shows an "Open session" link to that terminal. If Orca cannot show that terminal, the merge request opens instead. The "Open" link of a decision, and a press on a stuck unit, open the merge request in your browser. Orca asks you to allow the GitLab host on the first press.
 
 Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
 

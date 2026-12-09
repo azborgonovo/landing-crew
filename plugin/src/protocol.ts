@@ -33,6 +33,8 @@ export interface Run {
   /** Whether Orca still has an open terminal for the run. Absent when the plugin could not ask Orca. */
   session_open?: boolean
   status: string
+  status_since: string
+  outcome: string | null
   started_at: string
   reason: string
 }
@@ -52,6 +54,8 @@ declare module 'orca' {
     'inbox.status': { output: Status }
     /** Answers one decision card through `landing-crew api answer`. */
     'inbox.answer': { input: { id: string; option: string }; output: { ok: boolean; error?: string } }
+    /** Asks the engine to stop a run, through `landing-crew api stop`. */
+    'inbox.stop': { input: { lease: string }; output: { ok: boolean; error?: string } }
     /** Brings the Orca terminal of a run to the front. */
     'inbox.focus': { input: { handle: string }; output: { ok: boolean; error?: string } }
   }
