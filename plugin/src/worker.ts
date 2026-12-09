@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { decide, readSnapshot } from './guard.ts'
 import type { Status } from './protocol.ts'
-import { focusSession } from './session.ts'
+import { focusSession, openSessions } from './session.ts'
 
 const CLONE = fileURLToPath(new URL('../../', import.meta.url))
 const settings = { clone: '', dataDir: '', node: 'node', orca: 'orca' }
@@ -86,7 +86,11 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('inbox.status', async () => {
     await ready
-    return (await run(['api', 'status'])) as unknown as Status
+    const status = (await run(['api', 'status'])) as unknown as Status
+    const handles = (status.runs ?? []).map((r) => r.handle).filter(Boolean)
+    const open = await openSessions(handles, orcaCommand)
+    if (open) for (const r of status.runs ?? []) r.session_open = open[r.handle] ?? false
+    return status
   })
 
   orca.panels.handle('inbox.answer', async ({ id, option }) => {

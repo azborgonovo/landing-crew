@@ -30,6 +30,8 @@ export interface Run {
   kinds: string[]
   url: string | null
   handle: string
+  /** Whether Orca still has an open terminal for the run. Absent when the plugin could not ask Orca. */
+  session_open?: boolean
   status: string
   started_at: string
   reason: string

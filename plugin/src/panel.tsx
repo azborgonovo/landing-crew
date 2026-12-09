@@ -108,7 +108,7 @@ export default function Panel() {
   const cards = s?.decisions ?? []
   const stuck = (s?.units ?? []).filter((u: Unit) => u.stuck_since || u.state === 'REGRESSED' || u.paused)
   const runs = s?.runs ?? []
-  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease)?.handle || null
+  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease && r.session_open !== false)?.handle || null
   return (
     <Stack gap="md">
       <Row justify="between">

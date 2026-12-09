@@ -101,6 +101,14 @@ test('a decision that a running session asks opens that session', async () => {
   await view.unmount()
 })
 
+test('a decision whose session closed shows no session link', async () => {
+  const closed = { ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, session_open: false } : r)) }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => closed } }) })
+  assert.equal(view.find({ text: 'Open session' }), null)
+  assert.ok(view.find({ text: 'Open app!2' }))
+  await view.unmount()
+})
+
 test('a session that Orca cannot show, with no merge request, gives an error', async () => {
   const noMr = { ...status, runs: [{ ...status.runs[0], url: null, unit: 'u9' }] }
   const host = mockHost({ requests: { 'inbox.status': () => noMr, 'inbox.focus': () => ({ ok: false, error: 'no Orca terminal for the session worker:ctx_1' }) } })

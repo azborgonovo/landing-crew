@@ -23,3 +23,21 @@ export async function focusSession(handle: string, orca: OrcaCall): Promise<{ ok
   if (out.ok === false) return { ok: false, error: `Orca did not show the terminal of ${handle}: ${reason(out)}` }
   return { ok: true }
 }
+
+/** Whether Orca still has an open terminal for each handle, or null when Orca does not answer. */
+export async function openSessions(handles: string[], orca: OrcaCall): Promise<Record<string, boolean> | null> {
+  if (handles.length === 0) return {}
+  const [workers, terminals] = await Promise.all([orca(['orchestration', 'worker-list']), orca(['terminal', 'list'])])
+  if (workers.ok === false || terminals.ok === false || terminals.result?.truncated) return null
+  const terminalOfWorker = new Map<string, string>(
+    (workers.result?.workers ?? []).map((w: { dispatchId: string; terminal: string }) => [w.dispatchId, w.terminal])
+  )
+  const open = new Set<string>(
+    (terminals.result?.terminals ?? []).filter((t: { connected?: boolean }) => t.connected !== false).map((t: { handle: string }) => t.handle)
+  )
+  return Object.fromEntries(handles.map((handle) => {
+    const id = handle.slice(handle.indexOf(':') + 1)
+    const terminal = handle.startsWith('worker:') ? terminalOfWorker.get(id) : handle.startsWith('terminal:') ? id : undefined
+    return [handle, terminal !== undefined && open.has(terminal)]
+  }))
+}
