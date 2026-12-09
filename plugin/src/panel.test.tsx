@@ -79,13 +79,14 @@ test('pressing a running agent with no session opens its merge request', async (
   await view.unmount()
 })
 
-test('pressing a run that ended opens its merge request', async () => {
+test('a run whose terminal Orca cannot show opens its merge request', async () => {
   const focused: unknown[] = []
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': (input) => (focused.push(input), { ok: true }) } })
+  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': (input) => (focused.push(input), { ok: false, error: 'terminal_exited' }) } })
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', label: 'app!5' })
-  assert.deepEqual(focused, [])
+  assert.deepEqual(focused, [{ handle: 'worker:ctx_3' }])
   assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/5' }])
+  assert.equal(view.find({ text: /terminal_exited/ }), null)
   await view.unmount()
 })
 
@@ -100,10 +101,12 @@ test('a decision that a running session asks opens that session', async () => {
   await view.unmount()
 })
 
-test('a session that Orca cannot show gives an error', async () => {
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': () => ({ ok: false, error: 'no Orca terminal for the session worker:ctx_1' }) } })
+test('a session that Orca cannot show, with no merge request, gives an error', async () => {
+  const noMr = { ...status, runs: [{ ...status.runs[0], url: null, unit: 'u9' }] }
+  const host = mockHost({ requests: { 'inbox.status': () => noMr, 'inbox.focus': () => ({ ok: false, error: 'no Orca terminal for the session worker:ctx_1' }) } })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', label: 'app!2' })
+  await view.press({ type: 'ListItem', label: 'u9' })
   assert.ok(view.find({ text: /no Orca terminal for the session worker:ctx_1/ }))
+  assert.deepEqual(host.callsOf('shell.openExternal'), [])
   await view.unmount()
 })

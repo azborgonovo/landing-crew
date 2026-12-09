@@ -48,10 +48,12 @@ async function openLink(url: string): Promise<void> {
   }
 }
 
-async function openSession(handle: string): Promise<void> {
+async function openSession(handle: string, fallback: string | null): Promise<void> {
   try {
     const result = await plugin.request('inbox.focus', { handle })
-    if (!result.ok) set(error, result.error ?? 'Orca did not show the session')
+    if (result.ok) return
+    if (fallback) await openLink(fallback)
+    else set(error, result.error ?? 'Orca did not show the session')
   } catch (err) {
     set(error, (err as Error).message)
   }
@@ -74,7 +76,7 @@ function Decision({ card, session }: { card: DecisionCard; session: string | nul
           Default {card.default}, taken <RelativeTime at={Date.parse(card.expires_at)} />. If wrong: {card.cost_if_wrong}
         </Text>
         <Row gap="sm" wrap>
-          {session ? <Link onPress={() => openSession(session)}>Open session</Link> : null}
+          {session ? <Link onPress={() => openSession(session, card.url)}>Open session</Link> : null}
           {card.url ? <Link onPress={() => openLink(card.url!)}>{`Open ${target(card.url, card.id)}`}</Link> : null}
         </Row>
         {card.diff_excerpt ? <CodeView code={card.diff_excerpt} language="diff" /> : null}
@@ -94,8 +96,6 @@ function Decision({ card, session }: { card: DecisionCard; session: string | nul
   )
 }
 
-const live = (r: Run): boolean => r.status === 'working' || r.status === 'needs_input' || r.status === 'unknown'
-
 const warning = (r: Run): string | null =>
   r.status === 'needs_input' ? 'needs you'
     : r.status === 'unknown' ? 'state unknown'
@@ -108,7 +108,7 @@ export default function Panel() {
   const cards = s?.decisions ?? []
   const stuck = (s?.units ?? []).filter((u: Unit) => u.stuck_since || u.state === 'REGRESSED' || u.paused)
   const runs = s?.runs ?? []
-  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease && live(r))?.handle || null
+  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease)?.handle || null
   return (
     <Stack gap="md">
       <Row justify="between">
@@ -143,7 +143,7 @@ export default function Panel() {
               title={target(r.url, r.unit)}
               description={`${r.kinds.join(' + ')} · ${r.status}${warning(r) ? ` · ${warning(r)}` : ''}`}
               icon="agent"
-              onPress={r.handle && live(r) ? () => openSession(r.handle) : r.url ? () => openLink(r.url!) : undefined}
+              onPress={r.handle ? () => openSession(r.handle, r.url) : r.url ? () => openLink(r.url!) : undefined}
             />
           ))}
         </List>
