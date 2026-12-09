@@ -30,7 +30,7 @@
       {
         "key": "clone",
         "title": "landing-crew folder",
-        "description": "The landing-crew clone. Empty means the clone that holds this plugin.",
+        "description": "The full path of your landing-crew clone, for example ~/code/landing-crew. Orca runs a copy of this plugin, so the plugin cannot find the clone without it.",
         "type": "string",
         "default": ""
       },

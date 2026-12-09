@@ -1,6 +1,8 @@
 // The plugin worker: the Guard hook on every agent tool call, and the requests of the inbox panel,
 // which it answers through the landing-crew command, because panels have no file or network access.
 import { execFile, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -11,11 +13,24 @@ const CLONE = fileURLToPath(new URL('../../', import.meta.url))
 const settings = { clone: '', dataDir: '', node: 'node' }
 let knownScope: string[] | null = null
 
-const clone = () => settings.clone || CLONE
-const dataDir = () => settings.dataDir || clone()
+const expandHome = (path: string) => path.trim().replace(/^~(?=$|\/)/, homedir())
+const clone = () => expandHome(settings.clone) || CLONE
+const dataDir = () => expandHome(settings.dataDir) || clone()
 const cli = () => join(clone(), 'bin', 'landing-crew')
 
+function folderProblem(): string | null {
+  if (existsSync(cli())) return null
+  // Orca installs a copy of the plugin folder, so only a plugin loaded with `orca plugin dev load` finds its clone.
+  if (!settings.clone.trim()) {
+    return 'Set "landing-crew folder" in the settings of the Landing crew plugin to the full path of your landing-crew clone.'
+  }
+  return `"landing-crew folder" is ${JSON.stringify(settings.clone)}, but ${cli()} does not exist. ` +
+    'Set it to the full path of your landing-crew clone.'
+}
+
 function run(args: string[]): Promise<{ ok: boolean; [key: string]: unknown }> {
+  const problem = folderProblem()
+  if (problem) return Promise.resolve({ ok: false, error: problem })
   return new Promise((resolve) => {
     execFile(settings.node, [cli(), ...args], { env: { ...process.env, LANDING_CREW_DATA: dataDir() }, timeout: 60_000 }, (err, stdout) => {
       try {
@@ -47,9 +62,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     return decision.deny ? { deny: decision.deny } : undefined
   })
 
-  orca.panels.handle('inbox.status', async () => (await run(['api', 'status'])) as unknown as Status)
+  orca.panels.handle('inbox.status', async () => {
+    await ready
+    return (await run(['api', 'status'])) as unknown as Status
+  })
 
   orca.panels.handle('inbox.answer', async ({ id, option }) => {
+    await ready
     const answer = await run(['api', 'answer', JSON.stringify({ id, option, by: 'panel' })])
     if (answer.ok) {
       // Send the answer to its session now, and not on the next tick.
