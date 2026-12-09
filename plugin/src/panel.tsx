@@ -123,7 +123,7 @@ function RunItem({ run }: { run: Run }) {
         <Row gap="xs" align="center" justify="between">
           <Row gap="xs" align="center">
             <Badge tone={l.tone}>{l.label}</Badge>
-            <Text size="xs" muted><RelativeTime at={Date.parse(run.started_at)} format="short" /></Text>
+            <Text size="xs" muted><RelativeTime at={Date.parse(isFinished(run) ? run.status_since : run.started_at)} format="short" /></Text>
           </Row>
           {confirming ? null : (
             <Row gap="none" align="center">

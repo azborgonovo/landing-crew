@@ -35,7 +35,7 @@ test('shows the dispatched agents and the stuck units, with no decisions section
 })
 
 test('finished agents show under a Finished heading, hidden until you expand them', async () => {
-  const done = { ...status.runs[0], lease: 'l8', unit: 'u8', url: mr(8), status: 'finished', outcome: 'succeeded' }
+  const done = { ...status.runs[0], lease: 'l8', unit: 'u8', url: mr(8), status: 'finished', outcome: 'succeeded', started_at: new Date(Date.now() - 40 * 60_000).toISOString(), status_since: new Date(Date.now() - 5 * 60_000).toISOString() }
   const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => ({ ...status, runs: [...status.runs, done] }) } }) })
   assert.ok(view.find({ text: 'Dispatched agents (3)' }))
   assert.ok(view.find({ text: '1 at work' }))
@@ -44,6 +44,8 @@ test('finished agents show under a Finished heading, hidden until you expand the
   await view.press({ testId: 'toggle-finished' })
   assert.ok(view.find({ label: 'app!8 · rebase' }))
   assert.ok(view.find({ type: 'Badge', text: 'Completed' }))
+  assert.ok(view.find({ text: '5m ago' }))
+  assert.equal(view.find({ text: '40m ago' }), null)
   await view.press({ testId: 'toggle-finished' })
   assert.equal(view.find({ label: 'app!8 · rebase' }), null)
   await view.unmount()
