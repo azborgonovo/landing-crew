@@ -155,10 +155,10 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   if (isGone(show)) return forget(`terminal:${handle}`, { state: 'stopped' })
   const t = show.result?.terminal
   if (!t) return { state: 'unknown' }
-  // An orphaned terminal runs with no tab, so the user cannot see or answer it.
-  if (t.agentWait != null) return t.orphaned === true ? { state: 'lost' } : waitsOnTool(t)
+  // A terminal whose tab the user closed still runs, so it keeps its state and waits for the user like any other.
+  if (t.agentWait != null) return waitsOnTool(t)
   const wait = await orca(['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', '1500'])
-  if (wait.ok !== false) return t.orphaned === true ? { state: 'lost' } : bareOutcome(handle, o)
+  if (wait.ok !== false) return bareOutcome(handle, o)
   switch (wait.error?.code) {
     case 'timeout': return { state: 'working' }
     case 'terminal_handle_stale': return forget(`terminal:${handle}`, { state: 'stopped' })
