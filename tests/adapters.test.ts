@@ -223,6 +223,27 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal((first.answer!.question as { id: string }).id, (second.answer!.question as { id: string }).id)
   })
 
+  test('a recap that shows later keeps the same question', async () => {
+    const lines = ['⏺ Should I rebase?', '  It is 3 commits behind.']
+    const first = await call('orca', 'orca,claude', [terminal({}), idle, screen([...lines, ...footer]), ask('INPUT')], pollBare)
+    const recap = ['※ recap: You were asked about a rebase.', '  Answer it to go on. (turn off recaps in /config)']
+    const second = await call('orca', 'orca,claude', [terminal({}), idle, screen([...lines, ...recap, ...footer]), ask('INPUT')], pollBare)
+    assert.equal((first.answer!.question as { id: string }).id, (second.answer!.question as { id: string }).id)
+  })
+
+  test('with no recap, a waiting session asks with its last saved message', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'terminal:t1', '/verify-prod-change https://x')
+    const file = savedSession(dir, 'own', '/verify-prod-change https://x')
+    const said = (text: string, sidechain = false) =>
+      JSON.stringify({ type: 'assistant', isSidechain: sidechain, message: { content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }] } })
+    const tool = JSON.stringify({ type: 'assistant', isSidechain: false, message: { content: [{ type: 'tool_use', name: 'Bash' }] } })
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\n${said('Old answer.')}\n${said('I need these from you:\n\n1. Check the flag.')}\n${tool}\n${said('A subagent speaks.', true)}\n`)
+    const lines = ['⏺ I need these from you:', '  │ 1 │ Check the │', ...footer]
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(lines), ask('INPUT')], { ...pollBare, handle: 'terminal:t1' }, dir)
+    assert.equal((answer!.question as { text: string }).text, 'I need these from you: 1. Check the flag.')
+  })
+
   test('a terminal without a tab that stopped is lost', async () => {
     const { answer } = await call('orca', 'orca', [terminal({ orphaned: true }), idle], poll('terminal:t1'))
     assert.equal(answer!.state, 'lost')

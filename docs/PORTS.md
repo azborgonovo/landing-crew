@@ -120,7 +120,7 @@ A run state has these fields:
 | `state` | `working`, `needs_input`, `done`, `lost`, `stopped`, or `unknown`. `lost` means that the run stopped, but the runtime lost its window, so nobody can answer it. The engine closes a lost run at once. |
 | `outcome` | For `done`: `succeeded` or `failed`. |
 | `evidence` | For `done`: the report of the run. |
-| `question` | For `needs_input`: `{ id, text }`. `text` is what the run asks. The Orca adapter takes the recap of Claude when it shows one, else the start of the last message of the agent. The `id` stays the same while the same question waits. |
+| `question` | For `needs_input`: `{ id, text }`. `text` is what the run asks. The Orca adapter takes the recap of Claude when it shows one. Else it takes the start of the last message of the agent from the saved Claude session, or from the terminal if it finds no saved session. The `id` stays the same while the same question waits, also when Claude shows its recap later. |
 
 The Orca adapter also does these things:
 

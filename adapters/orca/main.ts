@@ -2,9 +2,9 @@
 // The Orca adapter for the AgentRuntime port. Each run is a plain Claude terminal in the work folder,
 // so the agent asks its questions in its own session and you answer there.
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { exec, Failure, serve, stateDir } from '../shared/io.ts'
 
 interface Options {
@@ -93,29 +93,46 @@ async function tail(handle: string, limit: number): Promise<string[]> {
 /** Lines of Claude's screen that are not part of what the agent said: rules, the prompt, and the footer. */
 const CHROME = /^\s*([─━]+|❯.*|⏵.*|\?\s+for shortcuts.*|esc to interrupt.*|✻ .*)$/
 
-/** What the agent last said, for a person: Claude's recap when it shows one, else the start of its last message. */
-function lastWords(lines: string[]): string {
-  const said = lines.filter((l) => !CHROME.test(l))
-  const block = (from: number) => {
-    const out = [said[from]!]
-    for (const l of said.slice(from + 1)) {
-      if (!/^\s/.test(l) || /^\s*⎿/.test(l)) break
-      out.push(l)
-    }
-    return out.map((l) => l.trim()).join(' ')
+const RECAP = '※ recap:'
+
+/** The lines of one block on the screen: its first line and the indented lines under it. */
+function block(lines: string[], from: number): string[] {
+  const out = [lines[from]!]
+  for (const l of lines.slice(from + 1)) {
+    if (!/^\s/.test(l) || /^\s*⎿/.test(l)) break
+    out.push(l)
   }
-  const recap = said.findLastIndex((l) => l.startsWith('※ recap:'))
-  const message = said.findLastIndex((l) => l.startsWith('⏺ ') && !l.startsWith('⏺ Agent "'))
-  const text = recap > message
-    ? block(recap).replace(/^※ recap:\s*/, '').replace(/\s*\(turn off recaps in \/config\)\s*$/, '')
-    : message >= 0 ? block(message).replace(/^⏺\s*/, '') : (said.at(-1)?.trim() ?? '')
-  return text.length > 300 ? `${text.slice(0, 299)}…` : text
+  return out
+}
+
+/** Claude shows a recap some minutes after it stops, so a recap alone is not a new question. */
+function withoutRecap(lines: string[]): string[] {
+  const at = lines.findLastIndex((l) => l.startsWith(RECAP))
+  return at < 0 ? lines : [...lines.slice(0, at), ...lines.slice(at + block(lines, at).length)]
+}
+
+const clip = (text: string): string => {
+  const flat = text.replace(/\s+/g, ' ').trim()
+  return flat.length > 300 ? `${flat.slice(0, 299)}…` : flat
+}
+
+/** What the agent in a terminal last said, for a person: Claude's recap, else its last saved message, else its last message on the screen. */
+function lastWords(handle: string, lines: string[]): string {
+  const recap = lines.findLastIndex((l) => l.startsWith(RECAP))
+  const message = lines.findLastIndex((l) => l.startsWith('⏺ ') && !l.startsWith('⏺ Agent "'))
+  if (recap > message) {
+    return clip(block(lines, recap).join(' ').slice(RECAP.length).replace(/\(turn off recaps in \/config\)\s*$/, ''))
+  }
+  const saved = lastSavedMessage(`terminal:${handle}`)
+  if (saved) return clip(saved)
+  return clip(message >= 0 ? block(lines, message).join(' ').replace(/^⏺\s*/, '') : (lines.at(-1) ?? ''))
 }
 
 /** Claude stops the same way after a question and after a finished task, so the end of the terminal tells them apart. */
 async function bareOutcome(handle: string, o: Options): Promise<unknown> {
-  const lines = (await tail(handle, 300)).filter((l) => l.trim() !== '' && !CHROME.test(l)).slice(-60)
-  // The footer changes while the session waits, so the key leaves it out, and one question stays one question.
+  const screen = (await tail(handle, 300)).filter((l) => l.trim() !== '' && !CHROME.test(l)).slice(-60)
+  // The footer and the recap change while the session waits, so the key leaves them out, and one question stays one question.
+  const lines = withoutRecap(screen)
   const key = hash(handle + lines.join('\n'))
   if (o.outcome_pattern) {
     const pattern = new RegExp(o.outcome_pattern)
@@ -124,7 +141,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
         if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
         if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
-        return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(lines) } }
+        return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(handle, screen) } }
       }
     }
   }
@@ -138,8 +155,8 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
     verdict = r.code === 0 && r.stdout.trim() === 'DONE' ? 'DONE' : 'INPUT'
     writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, verdict]])))
   }
-  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: lastWords(lines) }
-  return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(lines) } }
+  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: lastWords(handle, screen) }
+  return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(handle, screen) } }
 }
 
 const isGone = (show: Json): boolean => {
@@ -196,23 +213,54 @@ function forget<T>(handle: string, answer: T): T {
   const all = runs()
   const run = all[handle]
   if (!run) return answer
+  for (const file of sessionFiles(handle, run)) {
+    mkdirSync(SESSIONS_DIR, { recursive: true })
+    renameSync(file, join(SESSIONS_DIR, basename(file)))
+    const folder = file.slice(0, -'.jsonl'.length)
+    if (existsSync(folder)) renameSync(folder, join(SESSIONS_DIR, basename(folder)))
+  }
+  delete all[handle]
+  writeFileSync(RUNS_FILE, JSON.stringify(all))
+  return answer
+}
+
+/** The saved Claude sessions of a run, found by their first prompt. */
+function sessionFiles(handle: string, run: RunRecord): string[] {
   const project = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', run.workdir.replace(/[^A-Za-z0-9]/g, '-'))
   const [kind, id] = split(handle)
   // A worker's first prompt is Orca's brief, which names its dispatch.
   const brief = new RegExp(`--dispatch-id ${id.replace(/[^\w-]/g, '')}(?![\\w-])`)
   const mine = (prompt: string) => (kind === 'worker' ? brief.test(prompt) : prompt === run.spec)
-  const files = existsSync(project) ? readdirSync(project).filter((f) => f.endsWith('.jsonl')) : []
-  for (const f of files) {
-    const prompt = firstPrompt(join(project, f))
-    if (prompt === null || !mine(prompt)) continue
-    mkdirSync(SESSIONS_DIR, { recursive: true })
-    renameSync(join(project, f), join(SESSIONS_DIR, f))
-    const folder = join(project, f.slice(0, -'.jsonl'.length))
-    if (existsSync(folder)) renameSync(folder, join(SESSIONS_DIR, f.slice(0, -'.jsonl'.length)))
+  const files = existsSync(project) ? readdirSync(project).filter((f) => f.endsWith('.jsonl')).map((f) => join(project, f)) : []
+  return files.filter((f) => {
+    const prompt = firstPrompt(f)
+    return prompt !== null && mine(prompt)
+  })
+}
+
+const SAVED_TAIL_BYTES = 4 * 1024 * 1024
+
+/** The text of the last message of the agent in its newest saved session, or null. */
+function lastSavedMessage(handle: string): string | null {
+  const run = runs()[handle]
+  if (!run) return null
+  const file = sessionFiles(handle, run).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).at(-1)
+  if (!file) return null
+  const size = statSync(file).size
+  const start = Math.max(0, size - SAVED_TAIL_BYTES)
+  const fd = openSync(file, 'r')
+  const buffer = Buffer.alloc(size - start)
+  readSync(fd, buffer, 0, buffer.length, start)
+  closeSync(fd)
+  // A read that starts inside the file cuts its first line, which then does not parse.
+  for (const line of buffer.toString('utf8').split('\n').reverse()) {
+    let record: Json
+    try { record = JSON.parse(line) as Json } catch { continue }
+    if (record.type !== 'assistant' || record.isSidechain === true || !Array.isArray(record.message?.content)) continue
+    const text = (record.message.content as Json[]).filter((c) => c.type === 'text').map((c) => String(c.text)).join('\n').trim()
+    if (text) return text
   }
-  delete all[handle]
-  writeFileSync(RUNS_FILE, JSON.stringify(all))
-  return answer
+  return null
 }
 
 /** The first prompt of a saved session, with a slash command written as the user typed it. */
