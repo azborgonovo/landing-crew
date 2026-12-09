@@ -69,6 +69,9 @@ export function configErrors(config: Config): string[] {
   if (usesModel && !existsSync(codePath(config.outcome.promptFile))) {
     errors.push(`outcome.promptFile ${config.outcome.promptFile} cannot be read`)
   }
+  if (config.outcome.summaryPromptFile && !existsSync(codePath(config.outcome.summaryPromptFile))) {
+    errors.push(`outcome.summaryPromptFile ${config.outcome.summaryPromptFile} cannot be read`)
+  }
   return errors
 }
 

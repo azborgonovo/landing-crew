@@ -28,7 +28,8 @@ export interface RunPoll {
   outcome?: 'succeeded' | 'failed'
   evidence?: string
   /** What the run waits on. Its id is stable while the same question waits. You answer it in the session. */
-  question?: { id: string; text: string }
+  /** `summary`, when the runtime gives one, says in one short line what you must do. */
+  question?: { id: string; text: string; summary?: string }
 }
 
 /** An agent session in the work folder that no open run owns. */

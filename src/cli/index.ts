@@ -71,7 +71,7 @@ export function showStatus(answer: ApiAnswer, closeAfterIdleMin: number): string
       ...untracked.map((u) => ['-', u.title, 'untracked', `not tracked, a tick closes it after ${closeAfterIdleMin} min without output`,
         `no output for ${u.idle_min} min`, '-']),
       ...runs.map((r) => [r.lease.slice(0, 8), target(r.url, r.unit), r.kinds.join('+'),
-        r.question ? `${r.status}: ${r.question.slice(0, 80)}` : r.status, age(r.started_at), r.reason || '-'])])
+        r.question ? `${r.status}: ${(r.summary ?? r.question).slice(0, 80)}` : r.status, age(r.started_at), r.reason || '-'])])
     : 'No open sessions')
   parts.push('')
   parts.push(decisions.length

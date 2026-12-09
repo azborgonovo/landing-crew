@@ -244,6 +244,37 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal((answer!.question as { text: string }).text, 'I need these from you: 1. Check the flag.')
   })
 
+  const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }
+  const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 60 characters', stdout, code })
+  const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 60 characters')).length
+  const rebase = ['⏺ Should I rebase the branch?', '  It is 3 commits behind.', ...footer]
+
+  test('a waiting session gets one short line of what you must do, next to its question', async () => {
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('"Approve the rebase of the branch."\n'), ask('INPUT')], summaryPoll)
+    assert.deepEqual(answer!.question, { id: (answer!.question as { id: string }).id, text: 'Should I rebase the branch? It is 3 commits behind.', summary: 'Approve the rebase of the branch' })
+  })
+
+  test('one question costs one summary call', async () => {
+    const dir = tempDir()
+    const routes = [terminal({}), idle, screen(rebase), summarized('Approve the rebase'), ask('INPUT')]
+    await call('orca', 'orca,claude', routes, summaryPoll, dir)
+    const { answer, calls } = await call('orca', 'orca,claude', routes, summaryPoll, dir)
+    assert.equal((answer!.question as { summary: string }).summary, 'Approve the rebase')
+    assert.equal(summaryCalls(calls), 1)
+  })
+
+  test('a failed summary call leaves the question without a summary', async () => {
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('', 1), ask('INPUT')], summaryPoll)
+    assert.equal(answer!.state, 'needs_input')
+    assert.deepEqual(Object.keys(answer!.question as object), ['id', 'text'])
+  })
+
+  test('with no summary prompt, the adapter makes no summary call', async () => {
+    const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('Approve'), ask('INPUT')], pollBare)
+    assert.equal((answer!.question as { summary?: string }).summary, undefined)
+    assert.equal(summaryCalls(calls), 0)
+  })
+
   test('a terminal whose tab was closed still waits for you when it stopped', async () => {
     const { answer } = await call('orca', 'orca,claude', [terminal({ orphaned: true }), idle, screen(['⏺ Should I rebase?']), ask('INPUT')], pollBare)
     assert.equal(answer!.state, 'needs_input')

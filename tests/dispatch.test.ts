@@ -147,6 +147,26 @@ describe('Dispatch contract tests', () => {
     assert.deepEqual(again.types, [])
   })
 
+  test('a question with a summary: the run view and the notice show the summary, and the view keeps the question', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'q1', text: 'Should I push the fix to the branch? The tests pass.', summary: 'Approve the push of the fix' } })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    assert.match((first.out[1]!.payload as { text: string }).text, /: Approve the push of the fix$/)
+    const view = runViews([...events, ...first.out])[0]!
+    assert.equal(view.summary, 'Approve the push of the fix')
+    assert.equal(view.question, 'Should I push the fix to the branch? The tests pass.')
+  })
+
+  test('a question without a summary has no summary in the run view', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'q1', text: 'Push?' } })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [])]
+    const first = await run({ events, runtime })
+    assert.equal((first.out[0]!.payload as { summary?: string }).summary, undefined)
+    assert.equal(runViews([...events, ...first.out])[0]!.summary, null)
+  })
+
   test('a run that works again after its question shows no question', async () => {
     const events = [runStarted('l1', c.ref, ['fix-ci'], []),
       envelope('run.needs_input', at(1), ['lease:l1'], { lease: 'l1', unit: c.ref, url: null, question_id: 'q1', text: 'Push?' }),

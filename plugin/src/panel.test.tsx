@@ -211,3 +211,20 @@ test('dismiss hides an error', async () => {
   assert.equal(view.find({ text: /no open decision c1/ }), null)
   await view.unmount()
 })
+
+test('an agent with a summary shows the summary, and its question under Details', async () => {
+  const summed = { ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, summary: 'Approve the push of the fix' } : r)) }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => summed } }) })
+  assert.ok(view.find({ text: 'Approve the push of the fix' }))
+  assert.equal(view.find({ type: 'Text', text: 'Push the fix to the MR branch?' }), null)
+  await view.toggle({ testId: 'details-l1' })
+  assert.ok(view.find({ type: 'Text', text: 'Push the fix to the MR branch?' }))
+  await view.unmount()
+})
+
+test('an agent without a summary shows its question, and no Details', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.ok(view.find({ text: 'Push the fix to the MR branch?' }))
+  assert.equal(view.find({ testId: 'details-l1' }), null)
+  await view.unmount()
+})

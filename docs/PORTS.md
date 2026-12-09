@@ -101,7 +101,7 @@ The ref of each signal is `branch:<host>/<repo>@<branch>`.
 
 ## AgentRuntime
 
-The adapter is `adapters/orca/main.ts`. Each request also holds `options`: `outcome_pattern`, `outcome_model`, and `outcome_prompt_file`.
+The adapter is `adapters/orca/main.ts`. Each request also holds `options`: `outcome_pattern`, `outcome_model`, `outcome_prompt_file`, and `outcome_summary_prompt_file`.
 
 | Request | Answer | Meaning |
 |---|---|---|
@@ -120,7 +120,7 @@ A run state has these fields:
 | `state` | `working`, `needs_input`, `done`, `lost`, `stopped`, or `unknown`. `lost` means that the run stopped, but the runtime lost its window, so nobody can answer it. The engine closes a lost run at once. |
 | `outcome` | For `done`: `succeeded` or `failed`. |
 | `evidence` | For `done`: the report of the run. |
-| `question` | For `needs_input`: `{ id, text }`. `text` is what the run asks. The Orca adapter takes the recap of Claude when it shows one. Else it takes the start of the last message of the agent from the saved Claude session, or from the terminal if it finds no saved session. The `id` stays the same while the same question waits, also when Claude shows its recap later. |
+| `question` | For `needs_input`: `{ id, text, summary? }`. `text` is what the run asks. `summary` is optional: one short line of what you must do. The Orca adapter takes the recap of Claude when it shows one. Else it takes the start of the last message of the agent from the saved Claude session, or from the terminal if it finds no saved session. The `id` stays the same while the same question waits, also when Claude shows its recap later. If `outcome_summary_prompt_file` is set, the Orca adapter asks `outcome_model` for the `summary` once per question. If that call fails, the question has no `summary`. |
 
 The Orca adapter also does these things:
 
@@ -165,7 +165,7 @@ The panel and the CLI call the Engine API through `landing-crew api <call> [json
 
 | Call | Arguments | Answer |
 |---|---|---|
-| `status` | `all` | `units`, `decisions`, `runs`, `health`, `last_tick`. Each run also has `item_url`, the work item of its unit. With `all`, `units` holds every unit, and not only the active ones. |
+| `status` | `all` | `units`, `decisions`, `runs`, `health`, `last_tick`. Each run also has `item_url`, the work item of its unit, and `summary`, the short line of its question or `null`. With `all`, `units` holds every unit, and not only the active ones. |
 | `list_units` | `all` | `units` |
 | `list_decisions` | none | `decisions` |
 | `list_runs` | none | `runs` |

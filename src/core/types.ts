@@ -110,6 +110,8 @@ export interface RunView {
   outcome: string | null
   /** What the run asks you, while its status is needs_input. */
   question: string | null
+  /** One short line of what you must do, while its status is needs_input and the runtime gave one. */
+  summary: string | null
 }
 
 /** An adapter that fails answers `{error: {kind, detail}}` and exits with a non-zero code. */
@@ -152,6 +154,7 @@ export interface RunNeedsInput {
   url: string | null
   question_id: string
   text: string
+  summary?: string
 }
 
 export interface DecisionAnswered {

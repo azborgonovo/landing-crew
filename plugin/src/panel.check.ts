@@ -13,7 +13,7 @@ const busy = {
     { id: 'u6', title: 'y', state: 'IN_REVIEW', mark: null, stuck_since: null, blocked: { reason: 'app has uncommitted changes', since: ago(120) }, paused: true, urls: [mr(6), item], item_url: item }
   ],
   runs: [
-    { lease: 'l1', unit: 'u2', kinds: ['fix-ci'], url: mr(2), item_url: item, handle: 'terminal:t1', session_open: true, status: 'needs_input', status_since: ago(4), outcome: null, started_at: ago(25), reason: '', question: 'Push the fix to the MR branch?' },
+    { lease: 'l1', unit: 'u2', kinds: ['fix-ci'], url: mr(2), item_url: item, handle: 'terminal:t1', session_open: true, status: 'needs_input', status_since: ago(4), outcome: null, started_at: ago(25), reason: '', question: 'The pipeline failed on a flaky test. I fixed the test and ran the suite twice, and it passes. Should I push the fix to the MR branch, or do you want to look at the change first?', summary: 'Approve the push of the test fix' },
     { lease: 'l2', unit: 'u3', kinds: ['rebase'], url: mr(4), item_url: null, handle: 'terminal:t2', session_open: true, status: 'working', status_since: ago(3), outcome: null, started_at: ago(3), reason: '', question: null },
     { lease: 'l3', unit: 'u4', kinds: ['address-review'], url: mr(5), item_url: item, handle: 'terminal:t3', session_open: true, status: 'working', status_since: ago(100), outcome: null, started_at: ago(100), reason: '', question: null }
   ],

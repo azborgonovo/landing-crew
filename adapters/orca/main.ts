@@ -11,12 +11,15 @@ interface Options {
   outcome_pattern: string
   outcome_model: string
   outcome_prompt_file: string
+  /** Empty or absent turns the summary off. */
+  outcome_summary_prompt_file?: string
 }
 
 type Json = Record<string, any>
 
 const DIR = stateDir('orca')
 const OUTCOME_CACHE = join(DIR, 'outcomes.json')
+const SUMMARY_CACHE = join(DIR, 'summaries.json')
 const RUNS_FILE = join(DIR, 'runs.json')
 const SESSIONS_DIR = join(DIR, 'sessions')
 
@@ -121,11 +124,33 @@ function lastWords(handle: string, lines: string[]): string {
   const recap = lines.findLastIndex((l) => l.startsWith(RECAP))
   const message = lines.findLastIndex((l) => l.startsWith('⏺ ') && !l.startsWith('⏺ Agent "'))
   if (recap > message) {
-    return clip(block(lines, recap).join(' ').slice(RECAP.length).replace(/\(turn off recaps in \/config\)\s*$/, ''))
+    return block(lines, recap).join(' ').slice(RECAP.length).replace(/\(turn off recaps in \/config\)\s*$/, '')
   }
   const saved = lastSavedMessage(`terminal:${handle}`)
-  if (saved) return clip(saved)
-  return clip(message >= 0 ? block(lines, message).join(' ').replace(/^⏺\s*/, '') : (lines.at(-1) ?? ''))
+  if (saved) return saved
+  return message >= 0 ? block(lines, message).join(' ').replace(/^⏺\s*/, '') : (lines.at(-1) ?? '')
+}
+
+const MODEL_FLAGS = ['--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence']
+
+/** One short line of what a waiting session asks. Null when the summary is off or the model gave nothing. */
+async function summarize(id: string, words: string, o: Options): Promise<string | null> {
+  if (!o.outcome_summary_prompt_file || !words.trim()) return null
+  const cache = existsSync(SUMMARY_CACHE) ? (JSON.parse(readFileSync(SUMMARY_CACHE, 'utf8')) as Record<string, string>) : {}
+  if (id in cache) return cache[id] || null
+  const r = await exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(o.outcome_summary_prompt_file, 'utf8')],
+    { input: words.slice(0, 4000), timeoutMs: 60_000 })
+  const line = r.code === 0 ? (r.stdout.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '') : ''
+  const summary = line.replace(/^["'`]+|["'`]+$/g, '').replace(/\.$/, '').trim()
+  const short = summary.length > 80 ? `${summary.slice(0, 79)}…` : summary
+  // A failed call is kept too, so one question costs one call, and the panel shows the question itself.
+  writeFileSync(SUMMARY_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [id, short]])))
+  return short || null
+}
+
+async function asks(id: string, words: string, o: Options): Promise<unknown> {
+  const summary = await summarize(id, words, o)
+  return { state: 'needs_input', question: { id, text: clip(words), ...(summary ? { summary } : {}) } }
 }
 
 /** Claude stops the same way after a question and after a finished task, so the end of the terminal tells them apart. */
@@ -141,22 +166,21 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
         if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
         if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
-        return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(handle, screen) } }
+        return asks(`idle:${key}`, lastWords(handle, screen), o)
       }
     }
   }
   const cache = existsSync(OUTCOME_CACHE) ? (JSON.parse(readFileSync(OUTCOME_CACHE, 'utf8')) as Record<string, string>) : {}
   let verdict = cache[key]
   if (!verdict) {
-    const r = await exec('claude', ['-p', '--model', o.outcome_model, '--tools', '', '--strict-mcp-config', '--setting-sources', '',
-      '--disable-slash-commands', '--no-session-persistence', '--system-prompt', readFileSync(o.outcome_prompt_file, 'utf8')],
+    const r = await exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(o.outcome_prompt_file, 'utf8')],
       { input: lines.join('\n'), timeoutMs: 120_000 })
     // A failed call counts as a question, so a run never closes on a guess.
     verdict = r.code === 0 && r.stdout.trim() === 'DONE' ? 'DONE' : 'INPUT'
     writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, verdict]])))
   }
-  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: lastWords(handle, screen) }
-  return { state: 'needs_input', question: { id: `idle:${key}`, text: lastWords(handle, screen) } }
+  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(lastWords(handle, screen)) }
+  return asks(`idle:${key}`, lastWords(handle, screen), o)
 }
 
 const isGone = (show: Json): boolean => {

@@ -120,7 +120,9 @@ export const defaults = {
     /** A regular expression whose first group captures done, needs-input or failed. Empty uses the model call. */
     pattern: '',
     model: 'haiku',
-    promptFile: 'outcome-prompt.txt'
+    promptFile: 'outcome-prompt.txt',
+    /** The prompt that turns what a waiting session asks into one short line for the panel. Empty turns the summary off. */
+    summaryPromptFile: 'summary-prompt.txt'
   },
 
   /** The guard rules snapshot older than this denies every call. Keep it above the clock interval. */

@@ -100,7 +100,8 @@ export function buildEngine(config: Config, dir: string): Engine {
     runtime: runtime ? runtimePort(runtime, {
       outcome_pattern: config.outcome.pattern,
       outcome_model: config.outcome.model,
-      outcome_prompt_file: codePath(config.outcome.promptFile)
+      outcome_prompt_file: codePath(config.outcome.promptFile),
+      outcome_summary_prompt_file: config.outcome.summaryPromptFile ? codePath(config.outcome.summaryPromptFile) : ''
     }, call) : null,
     notify: notify ? notifyPort(notify, { timeoutMs: 15_000 }) : null,
     configErrors: configErrors(config)

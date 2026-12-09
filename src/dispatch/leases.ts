@@ -4,7 +4,7 @@ import { ms, type Envelope, type Instant, type RunFinished, type RunNeedsInput, 
 export interface Lease {
   started: RunStarted
   startedAt: Instant
-  needsInput: { id: string; at: Instant; text: string }[]
+  needsInput: { id: string; at: Instant; text: string; summary: string | null }[]
   finished: { outcome: string; evidence: string; at: Instant } | null
   /** The last time the run was seen at work after it finished or asked. */
   resumedAt: Instant | null
@@ -46,7 +46,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
       }
       case 'run.needs_input': {
         const n = p as unknown as RunNeedsInput
-        lease?.needsInput.push({ id: n.question_id, at: e.at, text: n.text })
+        lease?.needsInput.push({ id: n.question_id, at: e.at, text: n.text, summary: n.summary ?? null })
         break
       }
       case 'run.finished': {
@@ -99,7 +99,8 @@ export function runViews(events: Envelope[]): RunView[] {
       lease: l.started.lease, unit: l.started.unit, kinds: l.started.kinds, url: l.started.url, reason: l.started.reason,
       spec: l.started.spec, handle: l.started.handle, runtime: l.started.runtime, started_at: l.startedAt,
       status, status_since: l.unknownSince ?? idle ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null,
-      question: waiting ? l.needsInput.at(-1)!.text : null
+      question: waiting ? l.needsInput.at(-1)!.text : null,
+      summary: waiting ? l.needsInput.at(-1)!.summary : null
     }
   })
 }

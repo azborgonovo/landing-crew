@@ -41,6 +41,8 @@ export interface Run {
   reason: string
   /** What the run asks you, while its status is needs_input. */
   question: string | null
+  /** One short line of what you must do, when the runtime gave one. */
+  summary?: string | null
   item_url: string | null
 }
 

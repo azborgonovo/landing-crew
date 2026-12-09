@@ -180,10 +180,10 @@ class Runs {
       const q = poll.question ?? { id: 'waiting', text: 'a tool waits for you' }
       if (!lease.needsInput.some((n) => n.id === q.id)) {
         this.out.push(envelope('run.needs_input', this.now, [`lease:${l.lease}`], {
-          lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text
+          lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text, ...(q.summary ? { summary: q.summary } : {})
         }))
         this.input.log(`The ${what} needs you: ${q.text}`)
-        this.say(`Claude ${this.label(lease)} needs you`, `${l.url ?? l.unit}: ${q.text.slice(0, 200)}`)
+        this.say(`Claude ${this.label(lease)} needs you`, `${l.url ?? l.unit}: ${(q.summary ?? q.text).slice(0, 200)}`)
         return
       }
       const asked = lease.needsInput.at(-1)!

@@ -125,6 +125,7 @@ Each session runs as a plain agent, so it reports no outcome. landing-crew reads
 | `outcome.pattern` | empty | A regular expression. Its first group captures `done`, `needs-input`, or `failed`. Empty uses a `claude -p` call. |
 | `outcome.model` | `haiku` | The model of the `claude -p` call. |
 | `outcome.promptFile` | `outcome-prompt.txt` | The system prompt of the `claude -p` call. |
+| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of a second `claude -p` call. It turns the question of a session that waits for you into one short line for the panel and the notification. Empty turns the call off. |
 
 ### Adapters
 
