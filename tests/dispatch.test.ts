@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type Verdict } from '../src/core/index.ts'
-import { dispatch, readLeases, type DispatchConfig } from '../src/dispatch/index.ts'
+import { dispatch, readLeases, runViews, type DispatchConfig } from '../src/dispatch/index.ts'
 import { at, change, dispatchConfig, FakeRuntime, recv, runFinished, runStarted } from './helpers.ts'
 
 const c = change()
@@ -88,10 +88,12 @@ describe('Dispatch unit tests', () => {
     assert.match(spec, /^Run `\/update-branch .*`, then run `\/fix-failing-pipeline .*`\./)
   })
 
-  test('review_runs_bare', async () => {
+  test('a review starts alone, with its bare slash command as the first prompt', async () => {
     const review = intent('review', { unit: `review:${c.ref}` })
     const r = await run({ intents: [review] })
-    assert.equal((r.runtime!.ops('start')[0]!.args[0] as { mode: string }).mode, 'bare')
+    assert.deepEqual(r.runtime!.ops('start')[0]!.args[0], {
+      spec: `/pr-review ${c.url} comments-only`, workdir: dispatchConfig().workdir, title: `review ${c.url}`
+    })
   })
 
   test('unmapped_intent_not_started', async () => {
@@ -122,7 +124,7 @@ describe('Dispatch contract tests', () => {
       [{ state: 'stopped' }, ['run.stopped', 'lease.released']],
       [{ state: 'unknown' }, ['run.unknown']],
       [{ state: 'done', outcome: 'failed', evidence: 'tests fail' }, ['run.finished', 'notice.requested']],
-      [{ state: 'needs_input', question: { id: 'q1', text: 'Push?', message: { question: 'Push?', options: ['no', 'yes'], default: 'no' } } }, ['run.needs_input']]
+      [{ state: 'needs_input', question: { id: 'q1', text: 'Push?' } }, ['run.needs_input', 'notice.requested']]
     ]
     for (const [poll, types] of cases) {
       const runtime = new FakeRuntime()
@@ -131,12 +133,27 @@ describe('Dispatch contract tests', () => {
     }
   })
 
-  test('a question with one option is sent back for options', async () => {
+  test('a question waits in the session: the run view shows it, and one notice tells you', async () => {
     const runtime = new FakeRuntime()
-    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'q1', text: 'Ok?', message: { question: 'Ok?', options: ['yes'], default: 'yes' } } })
-    const r = await run({ events: [runStarted('l1', c.ref, ['fix-ci'], [])], runtime })
-    assert.deepEqual(r.types, ['run.needs_input', 'run.reply_sent'])
-    assert.match(runtime.ops('send')[0]!.args[1] as string, /2 or 3 options/)
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'q1', text: 'Push the fix?' } })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    assert.deepEqual(first.types, ['run.needs_input', 'notice.requested'])
+    assert.match((first.out[1]!.payload as { text: string }).text, /Push the fix\?/)
+    const view = runViews([...events, ...first.out])[0]!
+    assert.equal(view.status, 'needs_input')
+    assert.equal(view.question, 'Push the fix?')
+    const again = await run({ events: [...events, ...first.out], runtime, now: at(5) })
+    assert.deepEqual(again.types, [])
+  })
+
+  test('a run that works again after its question shows no question', async () => {
+    const events = [runStarted('l1', c.ref, ['fix-ci'], []),
+      envelope('run.needs_input', at(1), ['lease:l1'], { lease: 'l1', unit: c.ref, url: null, question_id: 'q1', text: 'Push?' }),
+      envelope('run.resumed', at(2), ['lease:l1'], { lease: 'l1' })]
+    const view = runViews(events)[0]!
+    assert.equal(view.status, 'working')
+    assert.equal(view.question, null)
   })
 
   test('an answer in an unknown shape stops all starts', async () => {
@@ -158,17 +175,6 @@ describe('Dispatch boundary tests', () => {
     assert.ok(!later.types.includes('lease.released'))
     assert.equal(runtime.ops('start').length, 0)
     assert.ok(later.types.includes('run.notified'))
-  })
-
-  test('answer_sent_to_run', async () => {
-    const card = { id: 'card-1', source: 'run', lease: 'l1', question_id: 'msg_1' }
-    const events = [runStarted('l1', c.ref, ['fix-ci'], []),
-      envelope('decision.opened', at(1), [], { card: { ...card, question: 'Push?', options: ['no', 'yes'], default: 'no' } }),
-      envelope('decision.answered', at(2), [], { id: 'card-1', option: 'yes', by: 'you' })]
-    const r = await run({ events, now: at(3) })
-    assert.deepEqual(r.runtime!.ops('send')[0]!.args, ['h-l1', 'yes', 'msg_1'])
-    const again = await run({ events: [...events, ...r.out], now: at(4) })
-    assert.equal(again.runtime!.ops('send').length, 0)
   })
 
   test('follow_only_starts_nothing', async () => {

@@ -60,14 +60,6 @@ export interface Verdict {
   decision_id?: string
 }
 
-/** The one question format that the Guard reason, the skills and Dispatch all follow. */
-export interface QuestionMessage {
-  question: string
-  options: string[]
-  default: string
-  context?: Record<string, unknown>
-}
-
 export interface DecisionCard {
   id: string
   unit: string
@@ -93,8 +85,12 @@ export interface UnitView {
   goal: string
   refs: Ref[]
   urls: string[]
+  /** The URL of the work item, when the unit has one. */
+  item_url: string | null
   next_intent: string | null
   stuck_since: Instant | null
+  /** Your own work on the branch holds the next run back. */
+  blocked: { reason: string; since: Instant } | null
   paused: boolean
   mark: string | null
 }
@@ -112,6 +108,8 @@ export interface RunView {
   status: 'working' | 'needs_input' | 'finished' | 'failed' | 'unknown'
   status_since: Instant
   outcome: string | null
+  /** What the run asks you, while its status is needs_input. */
+  question: string | null
 }
 
 /** An adapter that fails answers `{error: {kind, detail}}` and exits with a non-zero code. */
@@ -140,7 +138,6 @@ export interface RunStarted {
   skills: Record<string, string>
   handle: string
   runtime: string
-  mode: 'worker' | 'bare'
 }
 
 export interface RunFinished {
@@ -155,7 +152,6 @@ export interface RunNeedsInput {
   url: string | null
   question_id: string
   text: string
-  question: QuestionMessage | null
 }
 
 export interface DecisionAnswered {

@@ -1,6 +1,5 @@
 // The rules snapshot for the Guard: resolved verdicts only, with no class, trust or precedent in it.
-import { ms, minutes, type DecisionCard, type Envelope, type Instant } from '../core/index.ts'
-import { readDecisions } from './judge.ts'
+import { ms, minutes, type Envelope, type Instant } from '../core/index.ts'
 import { verdictForClass, type AutonomyPolicy } from './policy.ts'
 
 export interface SnapshotRule {
@@ -17,18 +16,22 @@ export interface Snapshot {
   rules: SnapshotRule[]
 }
 
-const APPROVE = /^(approve|allow|yes|run|go)$/i
-/** An approved tool call stays allowed this long, so the agent can repeat it after the answer. */
+/** An allowed tool call stays allowed this long, so the agent can repeat it after you allow it. */
 const GRANT_MIN = 24 * 60
 
+/** Only you approve a guard call. An agent that runs the approval command is stopped, whatever its rules say. */
+const SELF_APPROVAL: SnapshotRule = {
+  match: { tool: 'Bash', args_pattern: '\\blanding-crew\\b.*\\b(allow|answer)\\b' },
+  verdict: 'deny',
+  reason: 'only the developer approves a guard call or answers a decision'
+}
+
 export function buildSnapshot(events: Envelope[], now: Instant, policy: AutonomyPolicy): Snapshot {
-  const d = readDecisions(events)
   const grants: SnapshotRule[] = []
-  for (const [id, outcome] of d.outcomes) {
-    const card = d.cards.get(id) as (DecisionCard & { guard_call?: string }) | undefined
-    const call = card?.source === 'run' ? guardCall(events, card) : undefined
-    if (!call || !APPROVE.test(outcome.option) || ms(now) - ms(outcome.at) > minutes(GRANT_MIN)) continue
-    grants.push({ match: { call }, verdict: 'allow', reason: `approved in decision ${id}` })
+  for (const e of events) {
+    if (e.type !== 'guard.allowed' || ms(now) - ms(e.at) > minutes(GRANT_MIN)) continue
+    const call = String((e.payload as { call: string }).call)
+    grants.push({ match: { call }, verdict: 'allow', reason: `you allowed the call ${call}` })
   }
   const rules: SnapshotRule[] = policy.actionRules.map((rule) => ({
     match: {
@@ -44,18 +47,6 @@ export function buildSnapshot(events: Envelope[], now: Instant, policy: Autonomy
     generated_at: now,
     ttl_s: policy.guardTtlSec,
     scope: { workspaces: policy.guardScope },
-    rules: [...grants, ...rules, { match: { tool: '.*' }, verdict: 'allow', reason: 'no rule matched' }]
+    rules: [SELF_APPROVAL, ...grants, ...rules, { match: { tool: '.*' }, verdict: 'allow', reason: 'no rule matched' }]
   }
-}
-
-function guardCall(events: Envelope[], card: DecisionCard): string | undefined {
-  for (const e of events) {
-    if (e.type !== 'run.needs_input') continue
-    const p = e.payload as { lease: string; question_id: string; question?: { context?: Record<string, unknown> } }
-    if (p.lease === card.lease && p.question_id === card.question_id) {
-      const call = p.question?.context?.guard_call
-      return typeof call === 'string' ? call : undefined
-    }
-  }
-  return undefined
 }

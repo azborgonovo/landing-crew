@@ -43,7 +43,7 @@ If the configuration has an error, a tick does nothing. `landing-crew install --
 |---|---|---|
 | `enabledKinds` | all six steps | The intent kinds that the engine plans. Leave a kind out to turn its step off. |
 | `skills.<kind>` | see below | The prompt that starts the skill of the kind. `{url}` is the URL of the merge request or work item. An empty prompt starts no session. |
-| `bareCommandKinds` | `["review"]` | The kinds whose skill starts only from a bare slash command. These kinds run as a plain agent, alone. |
+| `bareCommandKinds` | `["review"]` | The kinds whose skill starts only from a bare slash command. These kinds never share a session with another kind. |
 | `unchainableKinds` | `[]` | The kinds that never share a session with another kind. |
 
 These are the default skills:
@@ -68,7 +68,7 @@ These are the default skills:
 | `jobTimeoutMin` | `90` | A session that works longer sends one notification. |
 | `dailyLimits` | `{"fix-ci": 2, "address-comments": 9}` | The most sessions of a kind for one merge request in one UTC day. |
 | `blockedNotifyMin` | `30` | A step that waits this long for your own work on the branch sends one notification. |
-| `decisionExpiryMin` | `1440` | A decision card with no answer takes its default after this many minutes. |
+| `decisionExpiryMin` | `1440` | A step that waits to start, with no answer, is skipped after this many minutes. |
 | `automationsWorktree` | `~/code/gitlab.automations` | The Orca worktree where sessions start. The guard tests the calls in this folder. |
 
 ### Code host
@@ -116,9 +116,9 @@ These are the default skills:
 
 To make a step ask you each time, set its start level to `propose`. To let a step act with no notification, set it to `act`.
 
-### Outcome of a review
+### Outcome of a session
 
-A review runs as a plain agent, so it reports no outcome. landing-crew reads the end of its terminal to tell a finished review from a review that waits for you.
+Each session runs as a plain agent, so it reports no outcome. landing-crew reads the end of its terminal to tell a finished session from a session that waits for you.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -143,4 +143,4 @@ A path is relative to the clone, or absolute. An empty path turns the port off. 
 
 To use another product for a port, write an adapter program for it. [PORTS.md](PORTS.md) gives the contract of each port. Then set its path in `adapters`.
 
-To use your own skills, set the `skills` keys. A skill must take the URL as its argument. A skill that asks you a question must ask it with 2 or 3 options, the default first. The Orca adapter adds this rule to each session.
+To use your own skills, set the `skills` keys. A skill must take the URL as its argument. A skill that needs you asks in its session, and ends its turn. landing-crew finds the question from the end of the terminal, so a skill that ends with a clear question works best.

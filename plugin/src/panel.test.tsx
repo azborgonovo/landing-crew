@@ -2,92 +2,79 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
 
+const mr = (n: number) => `https://gitlab.example/g/app/-/merge_requests/${n}`
+const item = 'https://tracker.example/browse/PROJ-7'
+
 const status = {
   ok: true,
-  decisions: [{ id: 'c1', question: 'Run merge on app!1?', options: ['run', 'skip'], default: 'skip', expires_at: '2030-01-01T00:00:00.000Z', cost_if_wrong: 'a merge', diff_excerpt: '', url: 'https://gitlab.example/g/app/-/merge_requests/3' },
-    { id: 'c2', question: 'Push the fix?', options: ['yes', 'no'], default: 'no', expires_at: '2030-01-01T00:00:00.000Z', cost_if_wrong: 'a push', diff_excerpt: '', url: 'https://gitlab.example/g/app/-/merge_requests/2', lease: 'l1' }],
-  units: [{ id: 'u1', title: 'x', state: 'MERGED', mark: null, stuck_since: '2026-12-01T00:00:00.000Z', paused: false, urls: ['https://gitlab.example/g/app/-/merge_requests/1'] }],
-  runs: [{ lease: 'l1', unit: 'u2', kinds: ['fix-ci'], url: 'https://gitlab.example/g/app/-/merge_requests/2', handle: 'worker:ctx_1', session_open: true, status: 'needs_input', status_since: '2026-12-01T00:00:00.000Z', outcome: null, started_at: '2026-12-01T00:00:00.000Z', reason: '' },
-    { lease: 'l2', unit: 'u3', kinds: ['merge'], url: 'https://gitlab.example/g/app/-/merge_requests/4', handle: '', status: 'working', status_since: new Date().toISOString(), outcome: null, started_at: new Date().toISOString(), reason: '' },
-    { lease: 'l3', unit: 'u4', kinds: ['fix-ci'], url: 'https://gitlab.example/g/app/-/merge_requests/5', handle: 'worker:ctx_3', session_open: false, status: 'failed', status_since: '2026-12-02T00:00:00.000Z', outcome: 'failed', started_at: '2026-12-01T00:00:00.000Z', reason: '' }],
+  decisions: [{ id: 'c1', unit: 'u5', question: 'Run merge on app!3?', options: ['run', 'skip'], default: 'skip', expires_at: '2030-01-01T00:00:00.000Z', cost_if_wrong: 'a merge', diff_excerpt: '', url: mr(3) }],
+  units: [
+    { id: 'u1', title: 'x', state: 'MERGED', mark: 'no production deploy', stuck_since: '2026-12-01T00:00:00.000Z', blocked: null, paused: false, urls: [mr(1)], item_url: null },
+    { id: 'u6', title: 'y', state: 'IN_REVIEW', mark: null, stuck_since: null, blocked: { reason: 'app has uncommitted changes', since: '2026-12-01T00:00:00.000Z' }, paused: true, urls: [mr(6), item], item_url: item },
+    { id: 'u7', title: 'z', state: 'IN_REVIEW', mark: null, stuck_since: null, blocked: null, paused: false, urls: [mr(7)], item_url: null }
+  ],
+  runs: [
+    { lease: 'l2', unit: 'u3', kinds: ['rebase'], url: mr(4), item_url: null, handle: 'terminal:t2', session_open: true, status: 'working', status_since: new Date().toISOString(), outcome: null, started_at: new Date().toISOString(), reason: '', question: null },
+    { lease: 'l1', unit: 'u2', kinds: ['fix-ci'], url: mr(2), item_url: item, handle: 'terminal:t1', session_open: true, status: 'needs_input', status_since: '2026-12-01T00:00:00.000Z', outcome: null, started_at: '2026-12-01T00:00:00.000Z', reason: '', question: 'Push the fix to the MR branch?' },
+    { lease: 'l3', unit: 'u4', kinds: ['triage'], url: item, item_url: item, handle: 'terminal:t3', session_open: false, status: 'failed', status_since: '2026-12-02T00:00:00.000Z', outcome: 'failed', started_at: '2026-12-01T00:00:00.000Z', reason: '' , question: null }
+  ],
   health: { runtime_broken: null }
 }
 
-test('shows_three_lists', async () => {
-  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => status } }) })
-  assert.ok(view.find({ text: 'Decisions (2)' }))
-  assert.ok(view.find({ text: 'Stuck units (1)' }))
-  assert.ok(view.find({ text: 'Running agents (2)' }))
-  assert.ok(view.find({ label: 'Ended runs (1)' }))
+const host = (requests: Record<string, (input: any) => unknown> = {}) => mockHost({ requests: { 'inbox.status': () => status, ...requests } })
+
+test('shows the dispatched agents and the stuck units, with no decisions section', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.ok(view.find({ text: 'Dispatched agents (3)' }))
+  assert.ok(view.find({ text: 'Stuck units (3)' }))
+  assert.equal(view.find({ text: /^Decisions/ }), null)
+  assert.equal(view.find({ label: /Ended runs/ }), null)
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   await view.unmount()
 })
 
-test('card_shows_default_and_expiry, and answer_calls_api', async () => {
-  const answers: unknown[] = []
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'inbox.status': () => status, 'inbox.answer': (input) => (answers.push(input), { ok: true }) } })
-  })
-  assert.ok(view.find({ text: /Default skip/ }))
-  await view.press({ text: 'run' })
-  assert.deepEqual(answers, [{ id: 'c1', option: 'run' }])
+test('with nothing stuck, the stuck units section is hidden', async () => {
+  const calm = { ...status, decisions: [], units: [status.units[2]] }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => calm } }) })
+  assert.equal(view.find({ text: /^Stuck units/ }), null)
   await view.unmount()
 })
 
-test('api_error_shown', async () => {
-  const view = await mount(panel, {
-    host: mockHost({ requests: { 'inbox.status': () => status, 'inbox.answer': () => ({ ok: false, error: 'no open decision c1' }) } })
-  })
-  await view.press({ text: 'run' })
-  assert.ok(view.find({ text: /no open decision c1/ }))
-  assert.ok(view.find({ text: 'Decisions (2)' }))
-  await view.unmount()
-})
-
-test('pressing a stuck unit opens its merge request', async () => {
-  const host = mockHost({ requests: { 'inbox.status': () => status } })
-  const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', label: 'app!1' })
-  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/1' }])
-  assert.deepEqual(view.refusals, [])
-  await view.unmount()
-})
-
-test('pressing the link of a decision opens its merge request', async () => {
-  const host = mockHost({ requests: { 'inbox.status': () => status } })
-  const view = await mount(panel, { host })
-  await view.press({ text: 'Open app!3' })
-  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/3' }])
-  assert.deepEqual(view.refusals, [])
-  await view.unmount()
-})
-
-test('a running agent card opens its session or its merge request', async () => {
-  const focused: unknown[] = []
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': (input) => (focused.push(input), { ok: true }) } })
-  const view = await mount(panel, { host })
-  await view.press({ testId: 'session-l1' })
-  assert.deepEqual(focused, [{ handle: 'worker:ctx_1' }])
-  await view.press({ testId: 'mr-l1' })
-  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/2' }])
-  assert.deepEqual(view.refusals, [])
-  await view.unmount()
-})
-
-test('a running agent with no session shows only its merge request', async () => {
-  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => status } }) })
-  assert.equal(view.find({ testId: 'session-l2' }), null)
-  assert.ok(view.find({ testId: 'mr-l2' }))
-  await view.unmount()
-})
-
-test('the agent that needs you comes first, with its badge', async () => {
-  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => status } }) })
-  const titles = view.findAll({ type: 'Card' }).map((c) => c.label).filter((l) => l?.includes(' · '))
-  assert.deepEqual(titles, ['app!2 · fix-ci', 'app!4 · merge'])
+test('the agent that needs you comes first, with its question', async () => {
+  const view = await mount(panel, { host: host() })
+  const titles = view.findAll({ type: 'Card' }).map((c) => c.label).filter((l) => l?.includes(' · ') && !l.includes('waits to start'))
+  assert.deepEqual(titles, ['app!2 · fix-ci', 'PROJ-7 · triage', 'app!4 · rebase'])
   assert.ok(view.find({ type: 'Badge', text: 'Needs you' }))
-  assert.ok(view.find({ type: 'Badge', text: 'Working' }))
+  assert.ok(view.find({ text: 'Push the fix to the MR branch?' }))
+  await view.unmount()
+})
+
+test('a dispatched agent opens its session, its merge request and its work item', async () => {
+  const focused: unknown[] = []
+  const h = host({ 'inbox.focus': (input) => (focused.push(input), { ok: true }) })
+  const view = await mount(panel, { host: h })
+  await view.press({ testId: 'session-l1' })
+  assert.deepEqual(focused, [{ handle: 'terminal:t1' }])
+  await view.press({ testId: 'mr-l1' })
+  await view.press({ testId: 'item-l1' })
+  assert.deepEqual(h.callsOf('shell.openExternal'), [{ url: mr(2) }, { url: item }])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('a triage run links its work item once, and no merge request', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.equal(view.find({ testId: 'mr-l3' }), null)
+  assert.ok(view.find({ testId: 'item-l3' }))
+  await view.unmount()
+})
+
+test('a run whose session closed shows no session link, and keeps its stop', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.equal(view.find({ testId: 'session-l3' }), null)
+  assert.ok(view.find({ testId: 'stop-l3' }))
+  assert.ok(view.find({ type: 'Badge', text: 'Failed' }))
   await view.unmount()
 })
 
@@ -98,21 +85,9 @@ test('an agent that works longer than 90 minutes shows a long run', async () => 
   await view.unmount()
 })
 
-test('an ended run sits in the closed Ended runs section with no stop', async () => {
-  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => status } }) })
-  assert.equal(view.find({ testId: 'mr-l3' }), null)
-  await view.toggle({ label: 'Ended runs (1)' })
-  assert.ok(view.find({ testId: 'mr-l3' }))
-  assert.equal(view.find({ testId: 'session-l3' }), null)
-  assert.equal(view.find({ testId: 'stop-l3' }), null)
-  assert.ok(view.find({ type: 'Badge', text: 'Failed' }))
-  await view.unmount()
-})
-
 test('stop asks first, then stops the run', async () => {
   const stops: unknown[] = []
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.stop': (input) => (stops.push(input), { ok: true }) } })
-  const view = await mount(panel, { host })
+  const view = await mount(panel, { host: host({ 'inbox.stop': (input) => (stops.push(input), { ok: true }) }) })
   await view.press({ testId: 'stop-l1' })
   assert.deepEqual(stops, [])
   assert.ok(view.find({ text: /Stop this agent\? Landing crew closes its session\./ }))
@@ -123,8 +98,7 @@ test('stop asks first, then stops the run', async () => {
 
 test('keep cancels the stop', async () => {
   const stops: unknown[] = []
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.stop': (input) => (stops.push(input), { ok: true }) } })
-  const view = await mount(panel, { host })
+  const view = await mount(panel, { host: host({ 'inbox.stop': (input) => (stops.push(input), { ok: true }) }) })
   await view.press({ testId: 'stop-l1' })
   await view.press({ testId: 'keep-l1' })
   assert.deepEqual(stops, [])
@@ -133,28 +107,50 @@ test('keep cancels the stop', async () => {
 })
 
 test('a session that Orca cannot show gives an error', async () => {
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': () => ({ ok: false, error: 'Orca did not show the terminal of worker:ctx_1: terminal_exited' }) } })
-  const view = await mount(panel, { host })
+  const h = host({ 'inbox.focus': () => ({ ok: false, error: 'Orca did not show the terminal of terminal:t1: terminal_exited' }) })
+  const view = await mount(panel, { host: h })
   await view.press({ testId: 'session-l1' })
   assert.ok(view.find({ text: /terminal_exited/ }))
-  assert.deepEqual(host.callsOf('shell.openExternal'), [])
+  assert.deepEqual(h.callsOf('shell.openExternal'), [])
   await view.unmount()
 })
 
-test('a decision that a running session asks opens that session', async () => {
-  const focused: unknown[] = []
-  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': (input) => (focused.push(input), { ok: true }) } })
-  const view = await mount(panel, { host })
-  await view.press({ testId: 'session-c2' })
-  assert.deepEqual(focused, [{ handle: 'worker:ctx_1' }])
-  assert.ok(view.find({ text: 'Open app!2' }))
+test('a step that waits to start shows in stuck units, and start answers its card', async () => {
+  const answers: unknown[] = []
+  const view = await mount(panel, { host: host({ 'inbox.answer': (input) => (answers.push(input), { ok: true }) }) })
+  assert.ok(view.find({ label: 'app!3 · waits to start' }))
+  assert.ok(view.find({ text: /Skip by default/ }))
+  await view.press({ type: 'Button', text: 'Start' })
+  assert.deepEqual(answers, [{ id: 'c1', option: 'run' }])
   await view.unmount()
 })
 
-test('a decision whose session closed shows no session link', async () => {
-  const closed = { ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, session_open: false } : r)) }
-  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => closed } }) })
-  assert.equal(view.find({ testId: 'session-c2' }), null)
-  assert.ok(view.find({ text: 'Open app!2' }))
+test('a refused answer shows its error', async () => {
+  const view = await mount(panel, { host: host({ 'inbox.answer': () => ({ ok: false, error: 'no open decision c1' }) }) })
+  await view.press({ type: 'Button', text: 'Skip' })
+  assert.ok(view.find({ text: /no open decision c1/ }))
+  await view.unmount()
+})
+
+test('a stuck unit shows its state and mark, and opens its merge request', async () => {
+  const h = host()
+  const view = await mount(panel, { host: h })
+  assert.ok(view.find({ text: 'no production deploy' }))
+  await view.press({ testId: 'mr-u1' })
+  assert.deepEqual(h.callsOf('shell.openExternal'), [{ url: mr(1) }])
+  assert.equal(view.find({ testId: 'item-u1' }), null)
+  assert.equal(view.find({ testId: 'mr-u7' }), null)
+  await view.unmount()
+})
+
+test('a held-back, paused unit shows the reason, its work item and resume', async () => {
+  const resumed: unknown[] = []
+  const h = host({ 'inbox.resume': (input) => (resumed.push(input), { ok: true }) })
+  const view = await mount(panel, { host: h })
+  assert.ok(view.find({ text: 'paused · app has uncommitted changes' }))
+  await view.press({ testId: 'item-u6' })
+  assert.deepEqual(h.callsOf('shell.openExternal'), [{ url: item }])
+  await view.press({ testId: 'resume-u6' })
+  assert.deepEqual(resumed, [{ unit: 'u6' }])
   await view.unmount()
 })

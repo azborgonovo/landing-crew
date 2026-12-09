@@ -1,7 +1,7 @@
 // The engine side of every port: the interfaces that modules use, and the client that runs an
 // adapter program with one JSON request on stdin and one JSON answer on stdout.
 import { spawn } from 'node:child_process'
-import { AdapterError, type AdapterErrorKind, type QuestionMessage, type Signal } from '../core/index.ts'
+import { AdapterError, type AdapterErrorKind, type Signal } from '../core/index.ts'
 
 export interface PollAnswer {
   cursor: unknown
@@ -13,13 +13,11 @@ export interface InputPort {
   poll(sinceCursor: unknown): Promise<unknown>
 }
 
+/** The runtime starts one agent session in `workdir`, with `spec` as its first prompt. */
 export interface RunSpec {
   spec: string
   workdir: string
-  /** `worker` reports a structured outcome. `bare` starts the agent with the spec as its first prompt. */
-  mode: 'worker' | 'bare'
   title: string
-  keep_open: boolean
 }
 
 /** `lost`: the run stopped, but the runtime lost its window, so nobody can answer it. */
@@ -29,8 +27,8 @@ export interface RunPoll {
   state: RunState
   outcome?: 'succeeded' | 'failed'
   evidence?: string
-  /** The question that the run waits on. Its id is stable while the same question waits. */
-  question?: { id: string; text: string; message: QuestionMessage | null }
+  /** What the run waits on. Its id is stable while the same question waits. You answer it in the session. */
+  question?: { id: string; text: string }
 }
 
 /** An agent session in the work folder that no open run owns. */
@@ -49,7 +47,6 @@ export interface UntrackedSession {
 export interface RuntimePort {
   start(spec: RunSpec): Promise<{ handle: string }>
   poll(handle: string): Promise<RunPoll>
-  send(handle: string, text: string, replyTo?: string): Promise<void>
   stop(handle: string): Promise<void>
   transcript(handle: string): Promise<string>
   /** Closes each idle agent session in the work folder that no handle in `keep` owns. */
@@ -123,7 +120,6 @@ export function runtimePort(program: string, options: Record<string, unknown>, c
   return {
     start: async (spec) => (await ask({ op: 'start', ...spec })) as { handle: string },
     poll: async (handle) => (await ask({ op: 'poll', handle })) as RunPoll,
-    send: async (handle, text, reply_to) => void (await ask({ op: 'send', handle, text, reply_to })),
     stop: async (handle) => void (await ask({ op: 'stop', handle })),
     transcript: async (handle) => ((await ask({ op: 'transcript', handle })) as { text: string }).text,
     sweep: async (workdir, keep, idle_min) => ((await ask({ op: 'sweep', workdir, keep, idle_min })) as { sessions: StraySession[] }).sessions,

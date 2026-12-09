@@ -105,9 +105,8 @@ The adapter is `adapters/orca/main.ts`. Each request also holds `options`: `outc
 
 | Request | Answer | Meaning |
 |---|---|---|
-| `{ "op": "start", "spec", "workdir", "mode", "title", "keep_open" }` | `{ "handle" }` | Starts a run. `mode` is `worker` or `bare`. A `bare` run gets the spec as its first prompt. |
+| `{ "op": "start", "spec", "workdir", "title" }` | `{ "handle" }` | Starts a run: one agent session in `workdir`, with the spec as its first prompt. You answer its questions in that session. |
 | `{ "op": "poll", "handle" }` | a run state | Gives the state of the run. |
-| `{ "op": "send", "handle", "text", "reply_to" }` | `{ "ok": true }` | Sends an answer. `reply_to` is the id of the question. |
 | `{ "op": "stop", "handle" }` | `{ "ok": true }` | Closes the run. If the run is still open after the close, it fails with `unavailable`. |
 | `{ "op": "transcript", "handle" }` | `{ "text" }` | Gives the transcript of the run. |
 | `{ "op": "sweep", "workdir", "keep", "idle_min" }` | `{ "sessions" }` | Closes each idle agent session in `workdir` that no handle in `keep` owns, and that had no output for `idle_min` minutes. Each session is `{ title, text, closed }`, where `text` is its transcript. |
@@ -121,20 +120,12 @@ A run state has these fields:
 | `state` | `working`, `needs_input`, `done`, `lost`, `stopped`, or `unknown`. `lost` means that the run stopped, but the runtime lost its window, so nobody can answer it. The engine closes a lost run at once. |
 | `outcome` | For `done`: `succeeded` or `failed`. |
 | `evidence` | For `done`: the report of the run. |
-| `question` | For `needs_input`: `{ id, text, message }`. The `id` stays the same while the same question waits. |
-
-If the run asked in the QuestionMessage format, `message` holds the question. Else it is null. This is a QuestionMessage:
-
-```json
-{ "question": "Force-push the branch?", "options": ["no", "yes"], "default": "no", "context": { "guard_call": "0123456789abcdef" } }
-```
-
-A QuestionMessage has 2 or 3 options, and its default is one of them. The engine sends a question with 1 option back to the run, and asks for more options.
-
-The runtime must tell each worker to ask in this format. The Orca adapter adds this rule to the end of each worker spec.
+| `question` | For `needs_input`: `{ id, text }`. `text` is what the run asks, such as the last line of its terminal. The `id` stays the same while the same question waits. |
 
 The Orca adapter also does these things:
 
+- It starts each run as a plain Claude terminal with `orca agent launch`. A finished run and a run that waits for you look the same in a terminal, so it reads the end of the terminal with `outcome_pattern`, or asks `outcome_model` with `outcome_prompt_file`.
+- A handle `worker:<dispatch id>` is an Orca orchestration worker that an earlier version started. The adapter polls, stops, and reads it until it closes, and it starts no new worker.
 - It reports a terminal that lost its tab and stopped as `lost`.
 - If a close with `--tab` leaves the terminal open, it closes the terminal without `--tab`.
 - When a run stops or closes, it moves the saved Claude session of the run to `state/adapters/orca/sessions/`. Else Orca offers to resume it in the work folder.
@@ -166,17 +157,20 @@ The engine writes `state/guard-rules.json` on each tick. The guard reads it on e
 
 A rule is `{ "match": { "tool", "args_pattern", "path_pattern", "call" }, "verdict", "reason" }`. Each match field is optional, and each given field must match. `tool`, `args_pattern`, and `path_pattern` are regular expressions. `call` is the hash of one exact tool call. `verdict` is `allow`, `ask`, or `deny`. A call that no rule matches is denied.
 
-## Inbox
+The rules come in this order: a deny rule for an agent call to `landing-crew allow` or `landing-crew answer`, an allow rule for each call that you allowed in the last 24 hours, the rules of `autonomy.actionRules`, and an allow rule for every other call.
 
-The panel calls the Engine API through `landing-crew api <call> [json]`. The answer is `{ "ok": true, ... }`, or `{ "ok": false, "error" }`.
+## Engine API
+
+The panel and the CLI call the Engine API through `landing-crew api <call> [json]`. The answer is `{ "ok": true, ... }`, or `{ "ok": false, "error" }`.
 
 | Call | Arguments | Answer |
 |---|---|---|
-| `status` | none | `units`, `decisions`, `runs`, `health`, `last_tick` |
+| `status` | none | `units`, `decisions`, `runs`, `health`, `last_tick`. Each run also has `item_url`, the work item of its unit. |
 | `list_units` | `all` | `units` |
 | `list_decisions` | none | `decisions` |
 | `list_runs` | none | `runs` |
 | `answer` | `id`, `option`, `by` | `event` |
 | `pause`, `resume` | `unit` | `event` |
 | `stop` | `lease` | `event` |
+| `allow` | `call`, the 16 hexadecimal characters of a `guard-call` | `event` |
 | `repair_runtime` | none | `event` |

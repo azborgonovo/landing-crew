@@ -6,7 +6,7 @@ import { LAST_TICK, type Store } from '../store/index.ts'
 
 export type ApiAnswer = { ok: true; [key: string]: unknown } | { ok: false; error: string }
 
-export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'repair_runtime'] as const
+export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'allow', 'repair_runtime'] as const
 export type Call = (typeof CALLS)[number]
 
 export const PROJECTIONS = { units: 'units', cards: 'cards', runs: 'runs', health: 'health' } as const
@@ -17,7 +17,17 @@ export interface Health {
 
 /** The default lists show units with a next step, units in review or in trouble, and stuck units. */
 const active = (u: UnitView): boolean =>
-  u.next_intent !== null || u.stuck_since !== null || u.paused || ['IN_REVIEW', 'VERIFYING', 'REGRESSED'].includes(u.state)
+  u.next_intent !== null || u.stuck_since !== null || u.blocked !== null || u.paused ||
+  ['IN_REVIEW', 'VERIFYING', 'REGRESSED'].includes(u.state)
+
+/** The hash that the guard gives a tool call: 16 hexadecimal characters. */
+const CALL_HASH = /^[0-9a-f]{16}$/
+
+/** Each run with the work item URL of its unit. */
+function runsWithItems(runs: RunView[], units: UnitView[]): (RunView & { item_url: string | null })[] {
+  const item = new Map(units.map((u) => [u.id, u.item_url]))
+  return runs.map((r) => ({ ...r, item_url: item.get(r.unit) ?? null }))
+}
 
 const fail = (error: string): ApiAnswer => ({ ok: false, error })
 
@@ -31,15 +41,17 @@ export async function callApi(store: Store, call: string, args: Record<string, u
       return { ok: true, decisions: store.projection<DecisionCard[]>(PROJECTIONS.cards) }
     case 'list_runs':
       return { ok: true, runs: store.projection<RunView[]>(PROJECTIONS.runs) }
-    case 'status':
+    case 'status': {
+      const units = store.projection<UnitView[]>(PROJECTIONS.units)
       return {
         ok: true,
-        units: store.projection<UnitView[]>(PROJECTIONS.units).filter(active),
+        units: units.filter(active),
         decisions: store.projection<DecisionCard[]>(PROJECTIONS.cards),
-        runs: store.projection<RunView[]>(PROJECTIONS.runs),
+        runs: runsWithItems(store.projection<RunView[]>(PROJECTIONS.runs), units),
         health: store.projection<Health>(PROJECTIONS.health),
         last_tick: store.getMeta<string>(LAST_TICK) ?? null
       }
+    }
     case 'answer': {
       const id = String(args.id ?? '')
       const option = String(args.option ?? '')
@@ -64,6 +76,11 @@ export async function callApi(store: Store, call: string, args: Record<string, u
         if (!store.projection<RunView[]>(PROJECTIONS.runs).some((r) => r.lease === lease)) return fail(`no open run ${lease}`)
         return envelope('run.stop_requested', new Date().toISOString(), [], { lease })
       })
+    }
+    case 'allow': {
+      const call = String(args.call ?? '')
+      if (!CALL_HASH.test(call)) return fail(`${call} is not a guard call: give the 16 characters after guard-call`)
+      return write(store, () => envelope('guard.allowed', new Date().toISOString(), [], { call }))
     }
     case 'repair_runtime':
       return write(store, () => envelope('runtime.repaired', new Date().toISOString(), [], {}))

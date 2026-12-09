@@ -10,8 +10,8 @@ export interface Card {
   cost_if_wrong: string
   diff_excerpt: string
   url: string | null
-  /** The run that asks the question. Only a card that a running session asks has one. */
-  lease?: string
+  /** The unit that the step belongs to. */
+  unit: string
 }
 
 export interface Unit {
@@ -20,8 +20,10 @@ export interface Unit {
   state: string
   mark: string | null
   stuck_since: string | null
+  blocked: { reason: string; since: string } | null
   paused: boolean
   urls: string[]
+  item_url: string | null
 }
 
 export interface Run {
@@ -37,6 +39,9 @@ export interface Run {
   outcome: string | null
   started_at: string
   reason: string
+  /** What the run asks you, while its status is needs_input. */
+  question: string | null
+  item_url: string | null
 }
 
 export interface Status {
@@ -52,8 +57,10 @@ declare module 'orca' {
   interface PluginRequests {
     /** The engine status, from `landing-crew api status`. */
     'inbox.status': { output: Status }
-    /** Answers one decision card through `landing-crew api answer`. */
+    /** Answers the card of a step that waits to start, through `landing-crew api answer`. */
     'inbox.answer': { input: { id: string; option: string }; output: { ok: boolean; error?: string } }
+    /** Starts the planning of a paused unit again, through `landing-crew api resume`. */
+    'inbox.resume': { input: { unit: string }; output: { ok: boolean; error?: string } }
     /** Asks the engine to stop a run, through `landing-crew api stop`. */
     'inbox.stop': { input: { lease: string }; output: { ok: boolean; error?: string } }
     /** Brings the Orca terminal of a run to the front. */

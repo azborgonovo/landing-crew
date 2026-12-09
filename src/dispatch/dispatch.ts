@@ -2,7 +2,7 @@
 // follows each open run until it closes.
 import {
   AdapterError, envelope, minutes, ms, notice, stableId, uuid,
-  type DecisionCard, type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Verdict
+  type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Verdict
 } from '../core/index.ts'
 import type { RunPoll, RuntimePort } from '../ports/index.ts'
 import { idleSince, readLeases, waitsForInput, type Lease, type LeaseBook } from './leases.ts'
@@ -56,26 +56,6 @@ export function busyBranches(events: Envelope[]): Map<string, string> {
     else if (s.kind === 'agent.gone') agents.delete(branch)
   }
   return new Map([...agents, ...dirty])
-}
-
-interface Answers { card: DecisionCard; option: string }
-
-function runAnswers(events: Envelope[]): Answers[] {
-  const cards = new Map<string, DecisionCard>()
-  const out: Answers[] = []
-  const done = new Set<string>()
-  for (const e of events) {
-    const p = e.payload as Record<string, unknown>
-    if (e.type === 'decision.opened') {
-      const card = p.card as DecisionCard
-      if (card.source === 'run') cards.set(card.id, card)
-    } else if ((e.type === 'decision.answered' || e.type === 'decision.defaulted') && !done.has(String(p.id))) {
-      done.add(String(p.id))
-      const card = cards.get(String(p.id))
-      if (card) out.push({ card, option: String(p.option) })
-    }
-  }
-  return out
 }
 
 export function chain(kinds: string[], config: DispatchConfig): string[] {
@@ -147,7 +127,6 @@ class Runs {
     const runtime = this.input.runtime
     if (!runtime) return
     for (const lease of this.book.open.values()) {
-      await this.sendAnswers(lease, runtime)
       if (lease.stopRequested) {
         await this.close(lease, 'you stopped it')
         continue
@@ -159,23 +138,11 @@ class Runs {
         if (err instanceof AdapterError && err.kind === 'invalid') this.broken(`the runtime answered in an unknown shape: ${err.message}`)
         poll = { state: 'unknown' }
       }
-      await this.follow(lease, poll, runtime)
+      await this.follow(lease, poll)
     }
   }
 
-  private async sendAnswers(lease: Lease, runtime: RuntimePort): Promise<void> {
-    for (const a of runAnswers(this.input.events)) {
-      if (a.card.lease !== lease.started.lease || lease.repliesSent.has(a.card.question_id!)) continue
-      try {
-        await runtime.send(lease.started.handle, a.option, a.card.question_id)
-        this.emit('run.reply_sent', lease, { lease: lease.started.lease, question_id: a.card.question_id, text: a.option })
-      } catch (err) {
-        this.input.log(`Could not send the answer to ${lease.started.url}: ${(err as Error).message}`)
-      }
-    }
-  }
-
-  private async follow(lease: Lease, poll: RunPoll, runtime: RuntimePort): Promise<void> {
+  private async follow(lease: Lease, poll: RunPoll): Promise<void> {
     const l = lease.started
     const what = `${this.label(lease)} session for ${l.url ?? l.unit}`
     if (poll.state === 'unknown') {
@@ -210,19 +177,13 @@ class Runs {
     }
 
     if (poll.state === 'needs_input') {
-      const q = poll.question ?? { id: 'waiting', text: 'a tool waits for you', message: null }
-      const known = lease.needsInput.some((n) => n.id === q.id)
-      if (!known) {
-        const valid = !!q.message && q.message.options.length >= 2 && q.message.options.length <= 3
+      const q = poll.question ?? { id: 'waiting', text: 'a tool waits for you' }
+      if (!lease.needsInput.some((n) => n.id === q.id)) {
         this.out.push(envelope('run.needs_input', this.now, [`lease:${l.lease}`], {
-          lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text, question: valid ? q.message : null
+          lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text
         }))
-        if (q.message && !valid) {
-          await this.askForOptions(lease, q.id, runtime)
-        } else if (!valid) {
-          this.input.log(`The ${what} needs you: ${q.text}`)
-          this.say(`Claude ${this.label(lease)} needs you`, l.url ?? l.unit)
-        }
+        this.input.log(`The ${what} needs you: ${q.text}`)
+        this.say(`Claude ${this.label(lease)} needs you`, `${l.url ?? l.unit}: ${q.text.slice(0, 200)}`)
         return
       }
       const asked = lease.needsInput.at(-1)!
@@ -280,16 +241,6 @@ class Runs {
       this.input.saveTranscript(`untracked-${this.now.replace(/[:.]/g, '-')}-${i + 1}`, s.text)
       this.input.log(`Closed the untracked session "${s.title}"`)
     })
-  }
-
-  private async askForOptions(lease: Lease, questionId: string, runtime: RuntimePort): Promise<void> {
-    const text = 'Ask this question again with 2 or 3 options, and put the default option first.'
-    try {
-      await runtime.send(lease.started.handle, text, questionId)
-      this.emit('run.reply_sent', lease, { lease: lease.started.lease, question_id: questionId, text })
-    } catch (err) {
-      this.input.log(`Could not ask ${lease.started.url} for options: ${(err as Error).message}`)
-    }
   }
 
   private async close(lease: Lease, reason: string, tell = false): Promise<void> {
@@ -379,14 +330,11 @@ class Runs {
       // Skills fetch into the clone while they set up their worktree, and parallel fetches collide.
       if (repo && startedRepos.has(repo)) continue
       const url = chosen[0]!.url ?? unit
-      const mode = kinds.some((k) => this.c.bareCommandKinds.includes(k)) ? 'bare' : 'worker'
       const spec = specFor(kinds, url, this.c)
       const report = chosen.some((i) => verdict.get(i.id)?.level === 'act_and_report')
       let handle: string
       try {
-        handle = (await runtime.start({
-          spec, workdir: this.c.workdir, mode, title: `${kinds.at(-1)} ${url}`, keep_open: true
-        })).handle
+        handle = (await runtime.start({ spec, workdir: this.c.workdir, title: `${kinds.at(-1)} ${url}` })).handle
       } catch (err) {
         if (err instanceof AdapterError && err.kind === 'invalid') {
           this.broken(`the start for ${url} gave no handle: ${err.message}`)
@@ -400,7 +348,7 @@ class Runs {
       const payload: RunStarted & { report: boolean } = {
         lease, unit, kinds, intents: chosen.map((i) => i.id), signals: chosen.flatMap((i) => i.signals),
         repo, url, reason: chosen.map((i) => i.reason).filter(Boolean).join('; '), spec,
-        skills: Object.fromEntries(kinds.map((k) => [k, this.c.skills[k]!])), handle, runtime: this.c.runtimeName, mode, report
+        skills: Object.fromEntries(kinds.map((k) => [k, this.c.skills[k]!])), handle, runtime: this.c.runtimeName, report
       }
       this.out.push(envelope('run.started', this.now, [...new Set([...chosen.flatMap((i) => i.refs), `lease:${lease}`])], payload))
       this.input.log(`Started ${kinds.join(', ')} for ${url}`)

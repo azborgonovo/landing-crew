@@ -158,11 +158,27 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal((await call('orca', 'orca', routes, poll('worker:d1'))).answer!.state, 'working')
   })
 
-  test('a tool approval wait needs input with no question message', async () => {
+  test('a tool approval wait needs input', async () => {
     const routes: Route[] = [ready, { match: 'worker-show', stdout: { ok: true, result: { state: 'ready', observation: { agentWait: { tool: 'Bash' } } } } }]
     const { answer } = await call('orca', 'orca', routes, poll('worker:d1'))
     assert.equal(answer!.state, 'needs_input')
-    assert.equal((answer!.question as { message: unknown }).message, null)
+    assert.equal((answer!.question as { text: string }).text, 'a tool waits for you')
+  })
+
+  test('a worker that asks a question needs input, with no coordinator mail to read', async () => {
+    const routes: Route[] = [ready, { match: 'worker-show', stdout: { ok: true, result: { state: 'ready', attention: ['input'] } } }]
+    const { answer } = await call('orca', 'orca', routes, poll('worker:d1'))
+    assert.equal(answer!.state, 'needs_input')
+  })
+
+  test('a start launches one plain Claude terminal with the spec as its prompt, and no coordinator', async () => {
+    const routes: Route[] = [ready, { match: '^agent launch', stdout: { ok: true, result: { outcome: { handle: 'term_9' } } } }]
+    const { answer, calls, error } = await call('orca', 'orca', routes, { op: 'start', spec: '/fix-failing-pipeline https://x', workdir: tempDir(), title: 't', options: {} })
+    assert.equal(error, null)
+    assert.equal(answer!.handle, 'terminal:term_9')
+    const launch = calls().find((c) => c.startsWith('agent launch'))!
+    assert.match(launch, /--agent claude --surface terminal .*--prompt \/fix-failing-pipeline https:\/\/x/)
+    assert.ok(!calls().some((c) => /terminal create|orchestration/.test(c)), calls().join('\n'))
   })
 
   test('an unknown handle is invalid', async () => {
@@ -171,7 +187,7 @@ describe('AgentRuntime adapter contract tests', () => {
 
   test('no_runtime_waits_ready: an unreachable runtime refuses the start', async () => {
     const routes: Route[] = [{ match: '^status', stdout: { ok: true, result: { runtime: { reachable: false } } } }]
-    const { error } = await call('orca', 'orca', routes, { op: 'start', spec: 'x', workdir: tempDir(), mode: 'worker', title: 't', keep_open: true, options: {} })
+    const { error } = await call('orca', 'orca', routes, { op: 'start', spec: 'x', workdir: tempDir(), title: 't', options: {} })
     assert.equal(error!.kind, 'unavailable')
   })
 

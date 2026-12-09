@@ -4,8 +4,7 @@ import { ms, type Envelope, type Instant, type RunFinished, type RunNeedsInput, 
 export interface Lease {
   started: RunStarted
   startedAt: Instant
-  needsInput: { id: string; at: Instant; asked: boolean }[]
-  repliesSent: Set<string>
+  needsInput: { id: string; at: Instant; text: string }[]
   finished: { outcome: string; evidence: string; at: Instant } | null
   /** The last time the run was seen at work after it finished or asked. */
   resumedAt: Instant | null
@@ -32,7 +31,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
       case 'run.started': {
         const started = p as unknown as RunStarted
         book.open.set(started.lease, {
-          started, startedAt: e.at, needsInput: [], repliesSent: new Set(), finished: null, resumedAt: null,
+          started, startedAt: e.at, needsInput: [], finished: null, resumedAt: null,
           unknownSince: null, notified: new Set(), stopRequested: false, closeFailed: false
         })
         const day = e.at.slice(0, 10)
@@ -47,10 +46,9 @@ export function readLeases(events: Envelope[]): LeaseBook {
       }
       case 'run.needs_input': {
         const n = p as unknown as RunNeedsInput
-        lease?.needsInput.push({ id: n.question_id, at: e.at, asked: n.question !== null })
+        lease?.needsInput.push({ id: n.question_id, at: e.at, text: n.text })
         break
       }
-      case 'run.reply_sent': lease?.repliesSent.add(String(p.question_id)); break
       case 'run.finished': {
         const f = p as unknown as RunFinished
         if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, at: e.at }
@@ -92,14 +90,16 @@ export function runViews(events: Envelope[]): RunView[] {
   const book = readLeases(events)
   return [...book.open.values()].map((l) => {
     const idle = idleSince(l)
+    const waiting = waitsForInput(l)
     const status: RunView['status'] = l.unknownSince ? 'unknown'
-      : waitsForInput(l) ? 'needs_input'
+      : waiting ? 'needs_input'
       : l.finished && idle ? (l.finished.outcome === 'succeeded' ? 'finished' : 'failed')
       : 'working'
     return {
       lease: l.started.lease, unit: l.started.unit, kinds: l.started.kinds, url: l.started.url, reason: l.started.reason,
       spec: l.started.spec, handle: l.started.handle, runtime: l.started.runtime, started_at: l.startedAt,
-      status, status_since: l.unknownSince ?? idle ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null
+      status, status_since: l.unknownSince ?? idle ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null,
+      question: waiting ? l.needsInput.at(-1)!.text : null
     }
   })
 }

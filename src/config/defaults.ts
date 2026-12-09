@@ -20,7 +20,7 @@ export const defaults = {
 
   /**
    * The kinds whose skill sets `disable-model-invocation`. Such a skill starts only from a prompt that
-   * is its bare slash command, so the runtime starts it as a plain agent and not as a worker.
+   * is its bare slash command, so it never shares a session with another kind.
    */
   bareCommandKinds: ['review'],
   /** The kinds that never share a session with another kind. Every bare command kind is one too. */
@@ -115,7 +115,7 @@ export const defaults = {
     ] as ActionRule[]
   },
 
-  /** How the runtime tells a finished bare-command session from one that waits for you. */
+  /** How the runtime tells a finished session from one that waits for you. */
   outcome: {
     /** A regular expression whose first group captures done, needs-input or failed. Empty uses the model call. */
     pattern: '',

@@ -18,6 +18,15 @@ describe('Status command unit tests', () => {
     assert.match(showStatus(status(), 30), /No open sessions/)
   })
 
+  test('a run that needs you shows its question, and a held-back unit shows the reason', () => {
+    const run = { lease: 'l1234567', unit: 'u1', kinds: ['fix-ci'], url: null, reason: '', status: 'needs_input', question: 'Push the fix?', started_at: new Date().toISOString() }
+    const unit = { id: 'u2', urls: [], state: 'IN_REVIEW', goal: 'DEPLOYED', next_intent: 'rebase', paused: false, mark: null, stuck_since: null,
+      blocked: { reason: 'app has uncommitted changes', since: new Date().toISOString() } }
+    const text = showStatus(status({ runs: [run], units: [unit] }), 30)
+    assert.match(text, /needs_input: Push the fix\?/)
+    assert.match(text, /held back: app has uncommitted changes/)
+  })
+
   test('the runtime keeps the handles of the open runs', async () => {
     const runtime = new FakeRuntime()
     runtime.untracked = [{ title: 'Old review', idle_min: 12 }]

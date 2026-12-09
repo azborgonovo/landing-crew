@@ -1,16 +1,17 @@
 # Operations
 
-This document explains how to run landing-crew, switch from agent-dispatcher, answer decisions, and fix problems. Run each command in the clone, or put `bin/` on your `PATH`.
+This document explains how to run landing-crew, switch from agent-dispatcher, answer the agents, and fix problems. Run each command in the clone, or put `bin/` on your `PATH`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `landing-crew tick` | Runs one tick. The clock job runs this command every 5 minutes. |
-| `landing-crew tick --follow-only` | Sends the answers and follows the open sessions. It reads no signals and starts no session. |
-| `landing-crew status` | Shows the open sessions, the decision cards, and the active units. Add `--all` for every unit, or `--json` for JSON. The sessions include each agent session in the work folder that no run owns, with the status `not tracked`. A tick closes it after `closeAfterIdleMin` minutes with no output. |
-| `landing-crew decisions` | Shows the open decision cards. |
-| `landing-crew answer <card> <option>` | Answers a decision card. The first characters of the card id are enough. |
+| `landing-crew tick --follow-only` | Follows the open sessions, and writes the guard rules. It reads no signals and starts no session. |
+| `landing-crew status` | Shows the open sessions, the steps that wait to start, and the active units. A session that needs you shows its question. Add `--all` for every unit, or `--json` for JSON. The sessions include each agent session in the work folder that no run owns, with the status `not tracked`. A tick closes it after `closeAfterIdleMin` minutes with no output. |
+| `landing-crew decisions` | Shows the steps that wait to start: the decision cards of the steps of class 5 or higher. |
+| `landing-crew answer <card> run\|skip` | Starts or skips a step that waits. The first characters of the card id are enough. |
+| `landing-crew allow <guard-call>` | Allows one tool call that the guard stopped, for 24 hours. Type it in the session of the agent, as `! landing-crew allow <guard-call>`. The guard stops an agent that runs it. |
 | `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. |
 | `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
 | `landing-crew close-finished` | Closes the finished sessions now. It waits for a running tick. |
@@ -50,18 +51,26 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
-The panel shows a card for each running agent. The agents that need you come first, then the agents in an unknown state, then the long runs, and then the other agents at work. A card has these parts:
+The panel has two sections.
 
-- A badge: "Needs you", "State unknown", "Long run" (more than 90 minutes), or "Working".
+"Dispatched agents" shows a card for each open session. A session stays in the list until landing-crew closes it. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, the other agents at work, and the finished runs. A card has these parts:
+
+- A badge: "Needs you", "Failed", "State unknown", "Long run" (more than 90 minutes), "Working", or "Finished".
+- The question of the agent, if it needs you. You answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
-- "Open" and the name of the merge request, if the run has one.
+- "Open MR" and "Open work item", for each one that the run has.
 - "Stop". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
 
-A run that finished or failed moves to the "Ended runs" section, which is closed when the panel opens. Its card has the outcome and the links, but no "Stop". A failed run can keep an open terminal, so you can still read what went wrong.
+"Stuck units" shows the units that wait for you outside a session. The panel hides the section when no unit waits. These units show:
+
+- A step of class 5 or higher that waits to start, with "Start" and "Skip".
+- A unit that is stuck at `MERGED`, or that regressed, with its state, its mark, and the time since it became stuck.
+- A unit that your own work holds back, with the reason, such as uncommitted changes on its branch.
+- A paused unit, with "Resume".
+
+Each stuck unit has "Open MR" and "Open work item", for each one that it has. Orca asks you to allow a host on the first press.
 
 When the panel loads, the plugin asks Orca which terminals are open. If Orca does not answer, "Open session" shows on each run that has a session. If Orca then cannot show the terminal, the panel shows the reason. `orca plugin logs local.landing-crew` shows the reason of each press that failed.
-
-If a session asks the question of a decision, and Orca still has its terminal open, the decision shows an "Open session" link to that terminal. If Orca cannot show that terminal, the merge request opens instead. The "Open" link of a decision, and a press on a stuck unit, open the merge request in your browser. Orca asks you to allow the GitLab host on the first press.
 
 Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
 
@@ -105,20 +114,23 @@ To go back to agent-dispatcher, do these steps:
 
 The guard of the plugin denies every call in the automations worktree 15 minutes after the landing-crew job stops. So disable the plugin too, with `orca plugin disable local.landing-crew`.
 
-## Answer a decision
+## Answer the agents
 
-A step that needs you opens a decision card, and you get a notification. These are the ways to answer:
+An agent that needs you asks in its own session, and you get a notification. The panel marks the agent "Needs you". Press "Open session", and answer in the session.
 
-- In the Landing crew panel in Orca, press the option.
-- In a terminal, run `landing-crew decisions`, then `landing-crew answer <card> <option>`.
+The guard stops a risky call of an agent, such as an edit to a database migration. The agent then explains the call in its session, and gives you a command with the `guard-call` of that call. To approve the call, type that command in the session:
 
-The panel runs a follow-only tick at once, so the session gets the answer in a few seconds. An answer from the terminal reaches the session on the next tick.
+```sh
+! landing-crew allow 0123456789abcdef
+```
 
-A card with no answer takes its default after `decisionExpiryMin`. For a step, the default is skip.
+A command that starts with `!` runs in your shell and not as a tool call of the agent, so the guard does not stop it. The command writes the guard rules at once. Then tell the agent to go on, and it repeats the call. To refuse the call, tell the agent so.
+
+A step of class 5 or higher waits to start under "Stuck units". Press "Start" or "Skip" in the panel, or run `landing-crew decisions`, then `landing-crew answer <card> run` or `skip`. A step with no answer is skipped after `decisionExpiryMin`.
 
 ## Look at the work
 
-- `landing-crew status` shows the sessions, the cards, and the units that need attention.
+- `landing-crew status` shows the sessions, the steps that wait to start, and the units that need attention.
 - `logs/landing-crew.log` has one line for each action of the engine.
 - `logs/clock.log` has the output of each tick.
 - `logs/transcripts/` has the transcript of each closed session.
@@ -135,4 +147,6 @@ A card with no answer takes its default after `decisionExpiryMin`. For a step, t
 | An agent in the automations worktree gets "the guard snapshot is older than its ttl". | The clock job does not run. | Run `launchctl print gui/$(id -u)/local.landing-crew`, or `landing-crew install` again. |
 | A tick stops with "Stopped: ... in the configuration". | The configuration has an error. | Run `landing-crew install --check`, and fix `landing-crew.local.json`. |
 | A unit stays at `MERGED` with the mark `no production deploy`. | The project has no available environment named in `codeHost.prodEnvironments` with a deploy. | Add the name of the production environment of the project to `codeHost.prodEnvironments` in `landing-crew.local.json`, or ignore the unit. |
-| A step does not start on a merge request. | Your own work or agent is on the branch, or the daily limit is reached. | Run `landing-crew status --all`, and read `logs/landing-crew.log`. |
+| A step does not start on a merge request. | Your own work or agent is on the branch, or the daily limit is reached. | Look under "Stuck units" in the panel, or run `landing-crew status --all`, and read `logs/landing-crew.log`. |
+| `! landing-crew allow` says "command not found". | `bin/` of the clone is not on the `PATH` of your shell. | Type the full path that the guard gave the agent, or put `bin/` on your `PATH`. |
+| An old "landing-crew coordinator" terminal is open in the work folder. | Earlier versions sent the questions of the agents to it. landing-crew no longer uses it. | Close the terminal. |

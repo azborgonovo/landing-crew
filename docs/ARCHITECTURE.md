@@ -8,7 +8,7 @@ landing-crew has three parts:
 
 - **The engine** in `src/`. A clock runs it every 5 minutes as `landing-crew tick`. It holds all the logic, and it names no product.
 - **The adapters** in `adapters/`. Each adapter is a program that talks to one product, such as GitLab or Orca. The engine runs it with one JSON request on stdin, and reads one JSON answer on stdout. [PORTS.md](PORTS.md) gives each contract.
-- **The Orca plugin** in `plugin/`. It holds the guard and the inbox panel. It reads files that the engine writes, and it calls the engine through the `landing-crew api` command.
+- **The Orca plugin** in `plugin/`. It holds the guard and the Landing crew panel. It reads files that the engine writes, and it calls the engine through the `landing-crew api` command.
 
 ## The modules of the engine
 
@@ -22,7 +22,7 @@ Each module is a folder in `src/`. A module imports another module only through 
 | Autonomy | `src/autonomy/` | Gives each intent a verdict: act, act and report, propose, or wait. It opens decision cards and writes the guard rules. |
 | Dispatch | `src/dispatch/` | Starts a run for each approved intent through the runtime adapter, and follows each open run until it closes. |
 | Reconcile loop | `src/loop/` | Runs one tick: the lock, then Intake, Delivery, Autonomy, and Dispatch, in that order. |
-| Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, pause, and stop. |
+| Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, guard approvals, pause, and stop. |
 
 These folders support the modules:
 
@@ -71,7 +71,7 @@ Only one process writes at a time. A writer takes the lock file `state/engine.lo
 
 A step that fails stops the tick. The events of the earlier steps stay in the log, and the next tick goes on from them.
 
-`landing-crew tick --follow-only` and `landing-crew close-finished` run steps 4 and 5 only. They send answers and close finished runs, and they read no signals and start no run.
+`landing-crew tick --follow-only` and `landing-crew close-finished` run steps 4 and 5 only. They write the guard rules, follow the open runs, and close finished runs. They read no signals and start no run.
 
 ### The baseline
 
@@ -137,9 +137,9 @@ The verdict comes from these rules, in order:
 3. An answer to the same kind and repository in the last 90 days is a precedent. The engine follows it for classes below 5.
 4. Else the trust level applies. It starts at `autonomy.startLevels`, rises one level after `autonomy.promoteAfter` clean outcomes in a row, and drops one level after a failure above class 2. Trust counts per kind, repository and skill command.
 
-A decision card holds a question, 2 or 3 options, the default option, and what goes wrong with the wrong answer. A card with no answer takes its default after `decisionExpiryMin`. The first answer wins. A card whose intent leaves the plan closes.
+A decision card holds a question, the options `run` and `skip`, the default option `skip`, and what goes wrong with the wrong answer. A card with no answer takes its default after `decisionExpiryMin`. The first answer wins. A card whose intent leaves the plan closes.
 
-A run can also ask a question. Dispatch turns it into a decision card, and sends the answer back to the run.
+A run asks its questions in its own session, and you answer there. The engine makes no card for such a question, and it sends nothing to the run. A card that a run asked in an earlier version stays in the log, but it is not open.
 
 ### The guard
 
@@ -149,13 +149,13 @@ The guard in the Orca plugin reads the file on each tool call of an agent in the
 
 - The file is missing, cannot be read, has an unknown version, or is older than `guardTtlSec`.
 - The rule is deny.
-- The rule is ask. The reason tells the agent to ask the question with a `guard-call` hash, and to wait.
+- The rule is ask. The reason tells the agent to explain the call in its session, and to end its turn. It also gives the command that you type to approve the call: `! landing-crew allow <guard-call>`. The `guard-call` is a hash of the tool and its input.
 
-When you approve the card of a guard question, the next snapshot allows that exact call. The agent then repeats the call.
+`landing-crew allow` adds a `guard.allowed` event, and writes the snapshot at once. The snapshot then allows that exact call for 24 hours, and the agent repeats the call. The first rule of each snapshot denies an agent call to `landing-crew allow` or `landing-crew answer`, so an agent cannot approve its own call. A command that you type with `!` is not a tool call, so the guard does not see it.
 
 ## Dispatch
 
-Dispatch takes a lease on a unit for each run. A unit has one lease at a time. A run can chain more than one kind in one session, in this order: rebase, fix-ci, address-comments. A review runs alone, as a plain agent, because its skill starts only from a bare slash command.
+Dispatch takes a lease on a unit for each run. A unit has one lease at a time. Each run is one plain agent session, with the spec as its first prompt. A run can chain more than one kind in one session, in this order: rebase, fix-ci, address-comments. A review runs alone, because its skill starts only from a bare slash command.
 
 Dispatch does not start a run in these conditions:
 
@@ -177,7 +177,7 @@ After it follows the open runs, Dispatch asks the runtime to close each idle age
 | `state/projections/*.json` | the engine | The units, cards, runs, and health, for the API. |
 | `state/meta/*.json` | the engine | The cursors of the adapters and the time of the last tick. |
 | `state/guard-rules.json` | the engine | The guard rules snapshot. |
-| `state/adapters/` | the adapters | Their own files, such as the Orca coordinator terminal. `state/adapters/orca/sessions/` holds the saved Claude session of each closed run. |
+| `state/adapters/` | the adapters | Their own files, such as the runs of the Orca adapter. `state/adapters/orca/sessions/` holds the saved Claude session of each closed run. |
 | `logs/landing-crew.log` | the engine | One line for each action. |
 | `logs/clock.log` | the clock job | The output of each tick. |
 | `logs/transcripts/` | the engine | The transcript of each closed run. |

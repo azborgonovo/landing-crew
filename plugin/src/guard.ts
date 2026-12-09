@@ -12,10 +12,11 @@ export interface ToolEvent {
   input: unknown
 }
 
-/** The QuestionMessage format that every question to the developer follows. */
-export function askReason(rule: string, call: string): string {
-  return `needs a decision (${rule}): call \`orca orchestration ask --question "<what you want to do and why> guard-call: ${call}" --options "decline,approve"\`, then end your turn. ` +
-    'Follow the QuestionMessage format: a question, 2 or 3 options with the default first, and the guard-call in the question. Repeat the call only after the answer is approve.'
+/** `allowCommand` is the command that the developer types, with the guard-call after it. */
+export function askReason(rule: string, call: string, allowCommand: string): string {
+  return `landing-crew guard: this call needs the approval of the developer (${rule}). Do not look for another way to do it. ` +
+    `Tell the developer in this session what you want to do and why. Ask them to approve it by typing \`! ${allowCommand} ${call}\`, then end your turn. ` +
+    'Repeat the exact same call only after the developer approved it.'
 }
 
 export const callHash = (tool: string, input: unknown): string =>
@@ -43,7 +44,7 @@ export interface Decision {
  * usable snapshot, calls in that scope are denied. With no known scope the call passes, because a
  * tick writes the snapshot before it starts any run.
  */
-export function decide(event: ToolEvent, snapshot: unknown, nowMs: number, knownScope: string[] | null): Decision {
+export function decide(event: ToolEvent, snapshot: unknown, nowMs: number, knownScope: string[] | null, allowCommand = 'landing-crew allow'): Decision {
   const path = workspacePath(event.workspaceId)
   const problem = snapshotProblem(snapshot, nowMs)
   const readable = snapshot as Partial<Snapshot> | null
@@ -59,6 +60,6 @@ export function decide(event: ToolEvent, snapshot: unknown, nowMs: number, known
     call
   })
   if (result.verdict === 'allow') return {}
-  if (result.verdict === 'ask') return { deny: askReason(result.reason, call) }
+  if (result.verdict === 'ask') return { deny: askReason(result.reason, call, allowCommand) }
   return { deny: result.reason }
 }

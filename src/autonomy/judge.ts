@@ -1,9 +1,8 @@
 // Gives each intent a verdict, and keeps the decision cards: one for each intent that needs a
-// decision, and one for each question that a run asks.
+// decision before its run starts. A run asks its questions in its own session.
 import {
-  envelope, isQuestion, minutes, ms, stableId, toInstant,
-  type DecisionAnswered, type DecisionCard, type Envelope, type Instant, type Intent, type RunNeedsInput,
-  type RunStarted, type Verdict
+  envelope, minutes, ms, stableId, toInstant,
+  type DecisionAnswered, type DecisionCard, type Envelope, type Instant, type Intent, type Verdict
 } from '../core/index.ts'
 import { classOf, findPrecedent, startLevel, trustKey, trustLedger, type AutonomyPolicy } from './policy.ts'
 
@@ -23,19 +22,19 @@ interface Decisions {
   outcomes: Map<string, { option: string; at: Instant; by: string }>
   closed: Set<string>
   answers: { kind: string; repo: string | null; option: string; at: Instant; decision: string }[]
-  openLeases: Set<string>
   intentOf: Map<string, { kind: string; repo: string | null }>
 }
 
 export function readDecisions(events: Envelope[]): Decisions {
   const d: Decisions = {
-    cards: new Map(), outcomes: new Map(), closed: new Set(), answers: [], openLeases: new Set(), intentOf: new Map()
+    cards: new Map(), outcomes: new Map(), closed: new Set(), answers: [], intentOf: new Map()
   }
   for (const e of events) {
     const p = e.payload as Record<string, unknown>
     switch (e.type) {
       case 'decision.opened': {
         const card = p.card as DecisionCard & { kind?: string; repo?: string | null }
+        if (card.source !== 'intent') break
         d.cards.set(card.id, card)
         if (card.intent_id) d.intentOf.set(card.id, { kind: String(p.kind), repo: (p.repo as string | null) ?? null })
         break
@@ -50,18 +49,15 @@ export function readDecisions(events: Envelope[]): Decisions {
         break
       }
       case 'decision.withdrawn': d.closed.add(String(p.id)); break
-      case 'run.started': d.openLeases.add((p as unknown as RunStarted).lease); break
-      case 'lease.released': d.openLeases.delete(String(p.lease)); break
     }
   }
   return d
 }
 
-/** A card is open until it has an answer, a default, or its intent or run is gone. */
+/** A card is open until it has an answer, a default, or its intent leaves the plan. */
 export function openCards(events: Envelope[]): DecisionCard[] {
   const d = readDecisions(events)
-  return [...d.cards.values()].filter((c) =>
-    !d.outcomes.has(c.id) && !d.closed.has(c.id) && (c.source !== 'run' || d.openLeases.has(c.lease!)))
+  return [...d.cards.values()].filter((c) => !d.outcomes.has(c.id) && !d.closed.has(c.id))
 }
 
 export interface Judged {
@@ -138,38 +134,10 @@ export function judge(intents: Intent[], events: Envelope[], now: Instant, polic
   // A card whose intent is no longer planned has nothing left to decide.
   const planned = new Set(intents.map((i) => i.id))
   for (const card of options.planned === false ? [] : d.cards.values()) {
-    if (card.source === 'intent' && !planned.has(card.intent_id!) && !d.outcomes.has(card.id) && !d.closed.has(card.id)) {
+    if (!planned.has(card.intent_id!) && !d.outcomes.has(card.id) && !d.closed.has(card.id)) {
       out.events.push(envelope('decision.withdrawn', now, [], { id: card.id }, stableId('withdrawn', card.id)))
     }
   }
 
-  out.events.push(...questionCards(events, d, now, expiry))
-  return out
-}
-
-function questionCards(events: Envelope[], d: Decisions, now: Instant, expiry: Instant): Envelope[] {
-  const out: Envelope[] = []
-  for (const e of events) {
-    if (e.type !== 'run.needs_input') continue
-    const p = e.payload as RunNeedsInput
-    if (!d.openLeases.has(p.lease) || !p.question || !isQuestion(p.question)) continue
-    const id = stableId('card', p.lease, p.question_id)
-    const existing = d.cards.get(id)
-    if (existing) {
-      if (!d.outcomes.has(id) && ms(now) >= ms(existing.expires_at)) {
-        out.push(envelope('decision.defaulted', now, [], { id, option: existing.default, by: 'default' }, stableId('defaulted', id)))
-      }
-      continue
-    }
-    const context = p.question.context ?? {}
-    const diff = typeof context.diff === 'string' ? context.diff.split('\n').slice(0, 15).join('\n') : ''
-    const card: DecisionCard = {
-      id, unit: p.unit, question: p.question.question, options: p.question.options, default: p.question.default,
-      expires_at: expiry, cost_if_wrong: typeof context.cost_if_wrong === 'string' ? context.cost_if_wrong : 'the run waits until you answer',
-      diff_excerpt: diff, precedent: null, url: p.url, source: 'run', lease: p.lease, question_id: p.question_id
-    }
-    out.push(envelope('decision.opened', now, e.refs, { card }, stableId('opened', id)))
-    out.push(envelope('notice.requested', now, e.refs, { title: 'A session asks you', text: card.question }, stableId('notice-card', id)))
-  }
   return out
 }

@@ -1,6 +1,6 @@
 // Shape checks for the JSON that crosses a contract. Each check returns the list of problems,
 // empty when the value fits.
-import type { DecisionCard, Envelope, Intent, QuestionMessage, Signal, UnitView } from './types.ts'
+import type { DecisionCard, Envelope, Intent, Signal, UnitView } from './types.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
@@ -68,14 +68,6 @@ export const checkIntent = (v: unknown): string[] => run(shape({
 }, true), v, 'intent')
 export const isIntent = (v: unknown): v is Intent => checkIntent(v).length === 0
 
-export const checkQuestion = (v: unknown): string[] => run((q, p, out) => {
-  shape({ question: nonEmpty, options: strings, default: nonEmpty })(q, p, out)
-  if (!isObject(q) || !Array.isArray(q.options)) return
-  if (q.options.length < 2 || q.options.length > 3) out.push(`${p}.options must hold 2 or 3 options`)
-  if (!q.options.includes(q.default)) out.push(`${p}.default must be one of the options`)
-}, v, 'question')
-export const isQuestion = (v: unknown): v is QuestionMessage => checkQuestion(v).length === 0
-
 export const checkCard = (v: unknown): string[] => run((c, p, out) => {
   shape({
     id: uuidCheck, unit: nonEmpty, question: nonEmpty, options: strings, default: nonEmpty,
@@ -94,7 +86,8 @@ export const isCard = (v: unknown): v is DecisionCard => checkCard(v).length ===
 
 export const checkUnitView = (v: unknown): string[] => run(shape({
   id: nonEmpty, role: (r, p, out) => { if (!['author', 'reviewer', 'item'].includes(r as string)) out.push(`${p} is unknown`) },
-  title: str, state: nonEmpty, goal: nonEmpty, refs, urls: strings, next_intent: strOrNull,
-  stuck_since: utcOrNull, paused: bool, mark: strOrNull
+  title: str, state: nonEmpty, goal: nonEmpty, refs, urls: strings, item_url: strOrNull, next_intent: strOrNull,
+  stuck_since: utcOrNull, blocked: (b, p, out) => { if (b !== null) shape({ reason: str, since: utc }, true)(b, p, out) },
+  paused: bool, mark: strOrNull
 }, true), v, 'unit')
 export const isUnitView = (v: unknown): v is UnitView => checkUnitView(v).length === 0

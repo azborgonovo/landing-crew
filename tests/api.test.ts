@@ -3,7 +3,7 @@ import { describe, test } from 'node:test'
 import { callApi, CALLS } from '../src/api/index.ts'
 import { judge } from '../src/autonomy/index.ts'
 import { defaults } from '../src/config/index.ts'
-import { checkCard, checkUnitView, stableId, type Envelope, type Intent } from '../src/core/index.ts'
+import { checkCard, checkUnitView, envelope, stableId, type Envelope, type Intent } from '../src/core/index.ts'
 import { Store } from '../src/store/index.ts'
 import { registerProjections } from '../src/wiring/index.ts'
 import { at, change, policy, recv, runStarted, tempDir } from './helpers.ts'
@@ -83,6 +83,34 @@ describe('Engine API behavior tests', () => {
     assert.equal((await callApi(store, 'stop', { lease: 'l1' })).ok, true)
     assert.equal((await callApi(store, 'stop', { lease: 'l9' })).ok, false)
     assert.equal((await callApi(store, 'pause', { unit: 'unit:none' })).ok, false)
+  })
+
+  test('allow records one guard call, and refuses text that is not a call hash', async () => {
+    const store = await storeWith([])
+    assert.deepEqual(await callApi(store, 'allow', { call: '0123456789abcdef' }), { ok: true, event: 'guard.allowed' })
+    assert.deepEqual(store.read().at(-1)!.payload, { call: '0123456789abcdef' })
+    assert.match((await callApi(store, 'allow', { call: 'rm -rf /' }) as { error: string }).error, /is not a guard call/)
+  })
+
+  test('status gives each run the work item of its unit', async () => {
+    const item = { key: 'PROJ-1', url: 'https://tracker.example/browse/PROJ-1', title: 'A thing' }
+    const store = await storeWith([
+      recv('item.created', { item, triaged: false }, { refs: ['item:jira/PROJ-1'] }),
+      runStarted('l2', 'item:jira/PROJ-1', ['triage'], [], { url: item.url }),
+      recv('change.opened', { change: c }),
+      runStarted('l1', c.ref, ['rebase'], [], { url: c.url })
+    ])
+    const runs = (await callApi(store, 'status') as unknown as { runs: { lease: string; item_url: string | null }[] }).runs
+    assert.deepEqual(runs.map((r) => [r.lease, r.item_url]), [['l2', item.url], ['l1', null]])
+  })
+
+  test('a unit that your own work holds back is listed with the reason', async () => {
+    const store = await storeWith([recv('change.opened', { change: c }),
+      envelope('intent.blocked', at(1), [], { unit: c.ref, reason: 'app has uncommitted changes' })])
+    const units = (await callApi(store, 'status') as unknown as { units: { id: string; blocked: unknown }[] }).units
+    const unit = units.find((u) => u.id === c.ref)!
+    assert.deepEqual(unit.blocked, { reason: 'app has uncommitted changes', since: at(1) })
+    assert.deepEqual(checkUnitView(unit), [])
   })
 
   test('no_adapter_calls', async () => {

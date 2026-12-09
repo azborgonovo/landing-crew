@@ -75,7 +75,8 @@ export interface Model {
   units: Map<string, Unit>
   consumed: Set<string>
   digestDays: Set<string>
-  blockedUnits: Set<string>
+  /** The units that your own work on the branch holds back, with the reason and the time. */
+  blockedUnits: Map<string, { reason: string; since: Instant }>
 }
 
 const asChange = (data: Record<string, unknown> | undefined): ChangeInfo | null => {
@@ -92,7 +93,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
   const units = new Map<string, Unit>()
   const consumed = new Set<string>()
   const digestDays = new Set<string>()
-  const blockedUnits = new Set<string>()
+  const blockedUnits = new Map<string, { reason: string; since: Instant }>()
   const runsByLease = new Map<string, Run>()
   const unitOfChange = new Map<string, string>()
 
@@ -181,6 +182,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
         }
         runsByLease.set(run.lease, run)
         units.get(String(p.unit))?.runs.push(run)
+        blockedUnits.delete(String(p.unit))
         for (const id of run.signals) consumed.add(id)
         break
       }
@@ -205,7 +207,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
       case 'unit.paused': { const u = units.get(String(p.unit)); if (u) u.paused = true; break }
       case 'unit.resumed': { const u = units.get(String(p.unit)); if (u) u.paused = false; break }
       case 'unit.stuck_digest': digestDays.add(String(p.day)); break
-      case 'intent.blocked': blockedUnits.add(String(p.unit)); break
+      case 'intent.blocked': blockedUnits.set(String(p.unit), { reason: String(p.reason ?? ''), since: e.at }); break
       case 'intent.unblocked': blockedUnits.delete(String(p.unit)); break
     }
   }

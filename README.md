@@ -17,7 +17,7 @@
 
 landing-crew is a delivery controller for one developer. It follows each of your changes from the work item to production. When a change needs work that a skill can do, landing-crew starts a Claude Code session in Orca for that step. Before each risky step, it asks you.
 
-You review the decisions. The agents do the rebases, the pipeline fixes, the review replies, and the triage.
+You answer the agents in their own sessions. The agents do the rebases, the pipeline fixes, the review replies, and the triage.
 
 ## Highlights
 
@@ -26,7 +26,7 @@ You review the decisions. The agents do the rebases, the pipeline fixes, the rev
 - **Trust that you give step by step.** Each step has a blast class. Risky steps always wait for you. Safe steps earn trust after clean outcomes.
 - **A guard on each tool call.** An Orca plugin stops risky agent calls, such as a force-push, before they run.
 - **Your work comes first.** landing-crew does not start a session on a branch that has your uncommitted work or an open agent.
-- **A panel in Orca.** Answer decisions, see the sessions, and open the MR of each unit from the sidebar.
+- **A panel in Orca.** See each agent at work and the units that are stuck. Open a session, its MR, or its work item from the sidebar.
 
 ## Get started
 
@@ -60,8 +60,9 @@ flowchart LR
     P --> D{Decide}
     D -->|start| R[Claude Code session<br/>in Orca]
     D -->|start and tell you| R
-    D -->|ask first| C[Decision card]
-    C -->|your answer| R
+    D -->|ask first| C[Start or skip<br/>in the panel]
+    C -->|start| R
+    R -.->|asks you| Y[You answer<br/>in the session]
 ```
 
 Each tick does these steps:
@@ -94,16 +95,19 @@ Each kind of step has a blast class from 1 to 7. The class tells how far a mista
 - A step of class 5 or higher always waits for your answer.
 - A step of a lower class earns trust after clean outcomes, per kind, repository, and skill.
 
-When a step needs you, landing-crew opens a decision card. A card has a question, 2 or 3 options, and a default option. If nobody answers a card in 24 hours, the card takes its default.
+A step of class 5 or higher waits under "Stuck units" in the panel, with "Start" and "Skip". If nobody answers in 24 hours, the step is skipped.
 
-The guard is an Orca plugin. It checks each tool call of the agents in the automations worktree, before the call runs. A risky call, such as a force-push or an edit to a database migration, stops for a decision card.
+When an agent needs you during its work, it asks in its own session. The panel marks the agent "Needs you", and "Open session" takes you there.
+
+The guard is an Orca plugin. It checks each tool call of the agents in the automations worktree, before the call runs. A risky call, such as a force-push or an edit to a database migration, stops. The agent then asks you in its session. To approve the call, type the `! landing-crew allow <guard-call>` command that the agent gives you.
 
 ## Commands
 
 ```sh
-landing-crew status                  # the open sessions, the decision cards, and the active units
-landing-crew decisions               # the open decision cards
-landing-crew answer <card> <option>  # answer a decision card
+landing-crew status                  # the open sessions, the steps that wait to start, and the active units
+landing-crew decisions               # the steps that wait to start
+landing-crew answer <card> run|skip  # start or skip a step that waits
+landing-crew allow <guard-call>      # approve one tool call that the guard stopped
 landing-crew tail <session> [lines]  # the end of the transcript of one session
 landing-crew pause <unit>            # stop the planning for one unit (resume <unit> starts it again)
 landing-crew stop <session>          # close one session on the next tick

@@ -117,12 +117,7 @@ describe('Autonomy contract tests', () => {
   })
 
   test('card_matches_schema', () => {
-    const lease = 'l1'
-    const events = [runStarted(lease, 'u1', ['fix-ci'], []), envelope('run.needs_input', at(1), [], {
-      lease, unit: 'u1', url: 'https://x', question_id: 'msg_1', text: 'Force-push?',
-      question: { question: 'Force-push the branch?', options: ['no', 'yes'], default: 'no', context: { diff: 'a\nb' } }
-    })]
-    const out = judge([], events, at(2), policy())
+    const out = judge([intent('merge')], [], at(0), policy())
     const opened = out.events.find((e) => e.type === 'decision.opened')!
     assert.deepEqual(checkCard((opened.payload as { card: unknown }).card), [])
   })
@@ -135,11 +130,17 @@ describe('Autonomy boundary tests', () => {
     assert.equal(out.warnings.length, 1)
   })
 
-  test('question_with_one_option_rejected', () => {
+  test('a question of a run opens no card, because you answer it in the session', () => {
     const events = [runStarted('l1', 'u1', ['fix-ci'], []), envelope('run.needs_input', at(1), [], {
-      lease: 'l1', unit: 'u1', url: null, question_id: 'msg_1', text: 'Ok?', question: { question: 'Ok?', options: ['yes'], default: 'yes' }
+      lease: 'l1', unit: 'u1', url: null, question_id: 'q1', text: 'Push the fix?'
     })]
     assert.deepEqual(judge([], events, at(2), policy()).events, [])
+  })
+
+  test('a card that a run asked in the log is not open', () => {
+    const card = { id: 'card-1', unit: 'u1', source: 'run', lease: 'l1', question_id: 'msg_1', question: 'Push?', options: ['no', 'yes'], default: 'no' }
+    const events = [runStarted('l1', 'u1', ['fix-ci'], []), envelope('decision.opened', at(1), [], { card })]
+    assert.deepEqual(openCards(events), [])
   })
 })
 
@@ -163,15 +164,22 @@ describe('Autonomy behavior tests', () => {
     assert.equal(judge([intent('address-comments', { repo: 'gitlab.example/g/other' })], events, at(10), p).verdicts[0]!.level, 'propose')
   })
 
-  test('an approved guard question becomes an allow rule for that call', () => {
-    const events = [runStarted('l1', 'u1', ['fix-ci'], []), envelope('run.needs_input', at(1), [], {
-      lease: 'l1', unit: 'u1', url: null, question_id: 'msg_1', text: 'guard-call: 0123456789abcdef',
-      question: { question: 'Edit the migration?', options: ['decline', 'approve'], default: 'decline', context: { guard_call: '0123456789abcdef' } }
-    })]
-    const opened = judge([], events, at(2), policy()).events
-    const id = (opened.find((e) => e.type === 'decision.opened')!.payload as { card: { id: string } }).card.id
-    const snapshot = buildSnapshot([...events, ...opened, answered(id, 'approve', at(3))], at(4), policy())
-    assert.deepEqual(snapshot.rules[0]!.match, { call: '0123456789abcdef' })
-    assert.equal(snapshot.rules[0]!.verdict, 'allow')
+  test('a call that you allowed becomes an allow rule for 24 hours', () => {
+    const allowed = [envelope('guard.allowed', at(0), [], { call: '0123456789abcdef' })]
+    const rule = buildSnapshot(allowed, at(10), policy()).rules[1]!
+    assert.deepEqual(rule.match, { call: '0123456789abcdef' })
+    assert.equal(rule.verdict, 'allow')
+    assert.ok(!buildSnapshot(allowed, at(24 * 60 + 1), policy()).rules.some((r) => r.match.call))
+  })
+
+  test('an agent that runs the approval command is denied before any allowed call', () => {
+    const s = buildSnapshot([envelope('guard.allowed', at(0), [], { call: '0123456789abcdef' })], at(1), policy())
+    const first = s.rules[0]!
+    assert.equal(first.verdict, 'deny')
+    for (const command of ['landing-crew allow 0123456789abcdef', '~/code/landing-crew/bin/landing-crew answer c1 run',
+      'bin/landing-crew api allow \'{"call":"0123456789abcdef"}\'']) {
+      assert.match(command, new RegExp(first.match.args_pattern!), command)
+    }
+    assert.doesNotMatch('landing-crew status', new RegExp(first.match.args_pattern!))
   })
 })

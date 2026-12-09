@@ -87,7 +87,7 @@ export function runStarted(lease: string, unit: string, kinds: string[], signals
   return envelope('run.started', options.at ?? at(0), options.refs ?? [`lease:${lease}`], {
     lease, unit, kinds, intents: [], signals, repo: options.repo ?? null, url: options.url ?? null, reason: '', spec: '',
     skills: Object.fromEntries(kinds.map((k) => [k, defaults.skills[k] ?? ''])), handle: options.handle ?? `h-${lease}`,
-    runtime: 'fake', mode: 'worker', report: true
+    runtime: 'fake', report: true
   }, stableId('run', lease))
 }
 
@@ -113,10 +113,6 @@ export class FakeRuntime implements RuntimePort {
   async poll(handle: string): Promise<RunPoll> {
     this.calls.push({ op: 'poll', args: [handle] })
     return this.polls.get(handle) ?? { state: 'working' }
-  }
-
-  async send(handle: string, text: string, replyTo?: string): Promise<void> {
-    this.calls.push({ op: 'send', args: [handle, text, replyTo] })
   }
 
   async stop(handle: string): Promise<void> {

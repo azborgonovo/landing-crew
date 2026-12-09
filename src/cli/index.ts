@@ -17,6 +17,7 @@ const USAGE = `Usage: landing-crew <command>
   status [--json] [--all]      Show the units, the decisions and the sessions.
   decisions                    Show the open decision cards.
   answer <card> <option>       Answer a decision card.
+  allow <guard-call>           Allow one tool call that the guard stopped. Type it in the session as ! landing-crew allow <guard-call>.
   pause <unit> | resume <unit> Stop or restart the planning for one unit.
   stop <lease>                 Stop one session on the next tick.
   close-finished               Close the finished sessions now.
@@ -68,18 +69,20 @@ export function showStatus(answer: ApiAnswer, closeAfterIdleMin: number): string
     ? table([['SESSION', 'TARGET', 'KIND', 'STATUS', 'AGE', 'TRIGGER'],
       ...untracked.map((u) => ['-', u.title, 'untracked', `not tracked, a tick closes it after ${closeAfterIdleMin} min without output`,
         `no output for ${u.idle_min} min`, '-']),
-      ...runs.map((r) => [r.lease.slice(0, 8), target(r.url, r.unit), r.kinds.join('+'), r.status, age(r.started_at), r.reason || '-'])])
+      ...runs.map((r) => [r.lease.slice(0, 8), target(r.url, r.unit), r.kinds.join('+'),
+        r.question ? `${r.status}: ${r.question.slice(0, 80)}` : r.status, age(r.started_at), r.reason || '-'])])
     : 'No open sessions')
   parts.push('')
   parts.push(decisions.length
     ? table([['DECISION', 'QUESTION', 'OPTIONS', 'EXPIRES'],
       ...decisions.map((d) => [d.id.slice(0, 8), d.question.slice(0, 90), `${d.options.join('/')} (default ${d.default})`, d.expires_at.slice(0, 16)])])
-    : 'No open decisions')
+    : 'No steps wait to start')
   parts.push('')
   parts.push(units.length
     ? table([['UNIT', 'STATE', 'GOAL', 'NEXT', 'NOTE'],
       ...units.map((u) => [target(u.urls[0] ?? null, u.id), u.state, u.goal, u.next_intent ?? '-',
-        [u.paused ? 'paused' : '', u.mark ?? '', u.stuck_since ? `stuck since ${u.stuck_since.slice(0, 16)}` : ''].filter(Boolean).join(', ') || '-'])])
+        [u.paused ? 'paused' : '', u.mark ?? '', u.stuck_since ? `stuck since ${u.stuck_since.slice(0, 16)}` : '',
+          u.blocked ? `held back: ${u.blocked.reason}` : ''].filter(Boolean).join(', ') || '-'])])
     : 'No active units')
   if (answer.last_tick) parts.push(`\nLast tick: ${String(answer.last_tick).slice(0, 19)} UTC`)
   return parts.join('\n')
@@ -156,6 +159,15 @@ export async function main(argv: string[]): Promise<number> {
     case 'answer': {
       if (args.length !== 2) return fail('Usage: landing-crew answer <card> <option>')
       return done(await api('answer', { id: await cardId(dir, config, args[0]!), option: args[1], by: 'cli' }))
+    }
+    case 'allow': {
+      if (args.length !== 1) return fail('Usage: landing-crew allow <guard-call>')
+      const answer = await api('allow', { call: args[0] })
+      if (!answer.ok) return fail(answer.error)
+      // The guard reads the rules file, so write it now and not on the next tick.
+      await tick(engine, { followOnly: true, lockWaitMs: 60_000 })
+      process.stdout.write(`Allowed the call ${args[0]} for 24 hours. Tell the agent to repeat it.\n`)
+      return 0
     }
     case 'pause':
     case 'resume': {

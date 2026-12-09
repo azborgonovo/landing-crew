@@ -46,11 +46,17 @@ describe('Guard unit tests', () => {
     assert.deepEqual(decide(event('Bash', {}, '/home/me/code/other'), null, T0, [SCOPE]), {})
   })
 
-  test('an ask verdict names the question format and the call', () => {
+  test('an ask verdict tells the agent to ask in the session, with the command that allows the call', () => {
     const s = buildSnapshot([], at(0), policy())
-    const out = decide(event('Edit', { file_path: 'db/migrations/1.sql' }), s, T0, null)
-    assert.match(out.deny!, /orchestration ask/)
-    assert.match(out.deny!, /guard-call: [0-9a-f]{16}/)
+    const out = decide(event('Edit', { file_path: 'db/migrations/1.sql' }), s, T0, null, '/opt/landing-crew/bin/landing-crew allow')
+    assert.match(out.deny!, /in this session/)
+    assert.match(out.deny!, /`! \/opt\/landing-crew\/bin\/landing-crew allow [0-9a-f]{16}`/)
+    assert.doesNotMatch(out.deny!, /orchestration/)
+  })
+
+  test('an agent call to the approval command is denied', () => {
+    const s = buildSnapshot([], at(0), policy())
+    assert.match(decide(event('Bash', { command: 'landing-crew allow 0123456789abcdef' }), s, T0, null).deny!, /only the developer/)
   })
 })
 

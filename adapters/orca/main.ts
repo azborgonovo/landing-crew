@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// The Orca adapter for the AgentRuntime port. A run starts as an Orca orchestration worker, which
-// reports a structured outcome, or for a bare-command skill as a plain agent terminal. A plain
-// shell terminal in the work folder acts as the coordinator that receives the workers' mail.
+// The Orca adapter for the AgentRuntime port. Each run is a plain Claude terminal in the work folder,
+// so the agent asks its questions in its own session and you answer there.
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -17,7 +16,6 @@ interface Options {
 type Json = Record<string, any>
 
 const DIR = stateDir('orca')
-const COORDINATOR_FILE = join(DIR, 'coordinator.json')
 const OUTCOME_CACHE = join(DIR, 'outcomes.json')
 const RUNS_FILE = join(DIR, 'runs.json')
 const SESSIONS_DIR = join(DIR, 'sessions')
@@ -50,26 +48,6 @@ async function ready(): Promise<void> {
   if (reachable !== true) throw new Failure('unavailable', 'the Orca runtime is not reachable')
 }
 
-/** The coordinator terminal in the work folder: the one in the state file, or a new one. */
-async function coordinator(workdir: string): Promise<string> {
-  if (existsSync(COORDINATOR_FILE)) {
-    const saved = JSON.parse(readFileSync(COORDINATOR_FILE, 'utf8')) as { handle: string; workdir: string }
-    if (saved.workdir === workdir) {
-      const show = await orca(['terminal', 'show', '--terminal', saved.handle])
-      const t = show.result?.terminal
-      if (t && t.connected !== false && t.exitCause == null) return saved.handle
-    }
-  }
-  const created = await orca(['terminal', 'create', '--worktree', `path:${workdir}`, '--title', 'landing-crew coordinator'])
-  const handle = created.result?.terminal?.handle
-  if (typeof handle !== 'string') throw new Failure('invalid', `orca terminal create gave no handle: ${JSON.stringify(created).slice(0, 300)}`)
-  writeFileSync(COORDINATOR_FILE, JSON.stringify({ handle, workdir }))
-  return handle
-}
-
-const savedCoordinator = (): string | null =>
-  existsSync(COORDINATOR_FILE) ? (JSON.parse(readFileSync(COORDINATOR_FILE, 'utf8')) as { handle: string }).handle : null
-
 /** Moves the work folder to the latest origin/main, so each skill starts from current instructions. */
 async function refresh(workdir: string): Promise<void> {
   const fetch = await exec('git', ['-C', workdir, 'fetch', '-q', 'origin', 'main'], { timeoutMs: 60_000 })
@@ -77,52 +55,20 @@ async function refresh(workdir: string): Promise<void> {
   else process.stderr.write(`Could not move ${workdir} to origin/main\n`)
 }
 
-/** Each worker question must follow the QuestionMessage contract of the AgentRuntime port. */
-const QUESTION_RULE =
-  'If you need a decision from the developer, ask it with `orca orchestration ask --question "<question>" --options "<default>,<other>"`: give 2 or 3 options, and put the default first.'
-
 async function start(r: Json): Promise<unknown> {
   await ready()
   const workdir = String(r.workdir)
   await refresh(workdir)
-  if (r.mode === 'bare') {
-    const out = await orca(['agent', 'launch', '--agent', 'claude', '--surface', 'terminal', '--worktree', `path:${workdir}`, '--prompt', String(r.spec)])
-    const handle = out.result?.outcome?.handle
-    if (out.ok === false) throw new Failure('unavailable', `orca agent launch failed: ${JSON.stringify(out.error ?? out).slice(0, 300)}`)
-    if (typeof handle !== 'string') throw new Failure('invalid', `orca agent launch gave no handle: ${JSON.stringify(out).slice(0, 300)}`)
-    return { handle: remember(`terminal:${handle}`, { workdir, spec: String(r.spec) }) }
-  }
-  const from = await coordinator(workdir)
-  const out = await orca(['orchestration', 'worker-start', '--from', from, '--worktree', 'current', '--agent', 'claude',
-    ...(r.keep_open ? ['--keep-open'] : []), '--task-title', String(r.title).slice(0, 120), '--spec-file', '-'], `${String(r.spec)}\n\n${QUESTION_RULE}`)
-  if (out.ok === false) throw new Failure('unavailable', `orca worker-start failed: ${JSON.stringify(out.error ?? out).slice(0, 300)}`)
-  const id = out.result?.dispatchId
-  if (typeof id !== 'string') throw new Failure('invalid', `orca worker-start gave no dispatchId: ${JSON.stringify(out).slice(0, 300)}`)
-  return { handle: remember(`worker:${id}`, { workdir, spec: String(r.spec) }) }
+  const out = await orca(['agent', 'launch', '--agent', 'claude', '--surface', 'terminal', '--worktree', `path:${workdir}`, '--prompt', String(r.spec)])
+  const handle = out.result?.outcome?.handle
+  if (out.ok === false) throw new Failure('unavailable', `orca agent launch failed: ${JSON.stringify(out.error ?? out).slice(0, 300)}`)
+  if (typeof handle !== 'string') throw new Failure('invalid', `orca agent launch gave no handle: ${JSON.stringify(out).slice(0, 300)}`)
+  return { handle: remember(`terminal:${handle}`, { workdir, spec: String(r.spec) }) }
 }
 
-/** The coordinator's mail about one worker, newest first. */
-async function mail(dispatchId: string): Promise<Json[]> {
-  const from = savedCoordinator()
-  if (!from) return []
-  const out = await orca(['orchestration', 'check', '--terminal', from, '--all'])
-  const messages: Json[] = out.result?.messages ?? []
-  return messages.filter((m) => m.payload?.dispatchId === dispatchId)
-}
-
-const GUARD_CALL = /guard-call[:\s]+([0-9a-f]{16})/i
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
 
-function question(m: Json): Json {
-  const text = String(m.body ?? m.subject ?? '')
-  const options: string[] = Array.isArray(m.payload?.options) ? m.payload.options.map(String) : []
-  const call = GUARD_CALL.exec(text)?.[1]
-  return {
-    id: String(m.id), text,
-    message: { question: text, options, default: options[0] ?? '', context: call ? { guard_call: call } : {} }
-  }
-}
-
+/** A `worker:` handle is an Orca orchestration worker that an older version started. It runs until it closes. */
 async function pollWorker(id: string): Promise<unknown> {
   const show = await orca(['orchestration', 'worker-show', '--dispatch', id])
   if (show.ok === false) {
@@ -131,22 +77,11 @@ async function pollWorker(id: string): Promise<unknown> {
     return { state: 'unknown' }
   }
   const w = show.result ?? {}
-  if (w.state === 'succeeded' || w.state === 'failed') {
-    const done = (await mail(id)).find((m) => m.type === 'worker_done')
-    return { state: 'done', outcome: w.state, evidence: String(done?.body ?? '') }
-  }
+  if (w.state === 'succeeded' || w.state === 'failed') return { state: 'done', outcome: w.state, evidence: '' }
   if (w.terminalState === 'released' || w.liveness === 'exited') return forget(`worker:${id}`, { state: 'stopped' })
   const wait = w.observation?.agentWait
-  if (wait) return { state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(wait))}`, text: 'a tool waits for you', message: null } }
-  if ((w.attention ?? []).includes('input')) {
-    const asked = (await mail(id)).find((m) => m.type === 'question')
-    if (asked) return { state: 'needs_input', question: question(asked) }
-  }
-  if (w.activity === 'working') return { state: 'working' }
-  const latest = (await mail(id))[0]
-  if (latest?.type === 'escalation') {
-    return { state: 'needs_input', question: { id: String(latest.id), text: String(latest.body ?? latest.subject ?? ''), message: null } }
-  }
+  if (wait) return { state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(wait))}`, text: 'a tool waits for you' } }
+  if ((w.attention ?? []).includes('input')) return { state: 'needs_input', question: { id: 'worker-input', text: 'the agent asks you a question' } }
   return { state: 'working' }
 }
 
@@ -155,7 +90,7 @@ async function tail(handle: string, limit: number): Promise<string[]> {
   return (out.result?.terminal?.tail ?? []).map(String)
 }
 
-/** Claude stops the same way after a question and after a finished task, so a bare run needs this. */
+/** Claude stops the same way after a question and after a finished task, so the end of the terminal tells them apart. */
 async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   const lines = (await tail(handle, 300)).filter((l) => l.trim() !== '').slice(-60)
   const key = hash(handle + lines.join('\n'))
@@ -166,7 +101,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
         if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
         if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
-        return { state: 'needs_input', question: { id: `idle:${key}`, text: line.trim(), message: null } }
+        return { state: 'needs_input', question: { id: `idle:${key}`, text: line.trim() } }
       }
     }
   }
@@ -181,7 +116,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
     writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, verdict]])))
   }
   if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: lines.at(-1)?.trim() ?? '' }
-  return { state: 'needs_input', question: { id: `idle:${key}`, text: lines.at(-1)?.trim() ?? '', message: null } }
+  return { state: 'needs_input', question: { id: `idle:${key}`, text: lines.at(-1)?.trim() ?? '' } }
 }
 
 const isGone = (show: Json): boolean => {
@@ -190,7 +125,7 @@ const isGone = (show: Json): boolean => {
   return show.error?.code === 'terminal_handle_stale' || (!!t && (t.connected === false || t.exitCause != null))
 }
 
-const waitsOnTool = (t: Json) => ({ state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(t.agentWait))}`, text: 'a tool waits for you', message: null } })
+const waitsOnTool = (t: Json) => ({ state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(t.agentWait))}`, text: 'a tool waits for you' } })
 
 async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   const show = await orca(['terminal', 'show', '--terminal', handle])
@@ -206,22 +141,6 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
     case 'terminal_handle_stale': return forget(`terminal:${handle}`, { state: 'stopped' })
     default: return { state: 'unknown' }
   }
-}
-
-async function send(handle: string, text: string, replyTo: unknown): Promise<unknown> {
-  const [kind, id] = split(handle)
-  if (kind === 'terminal') {
-    const out = await orca(['terminal', 'send', '--terminal', id, '--text', text, '--enter'])
-    if (out.ok === false) throw new Failure('unavailable', `orca terminal send failed: ${JSON.stringify(out.error).slice(0, 300)}`)
-    return { ok: true }
-  }
-  const from = savedCoordinator()
-  const fromArgs = from ? ['--from', from] : []
-  const out = typeof replyTo === 'string' && replyTo.startsWith('msg_')
-    ? await orca(['orchestration', 'reply', '--id', replyTo, '--body', text, ...fromArgs])
-    : await orca(['orchestration', 'send', '--to', `dispatch:${id}`, '--subject', 'landing-crew', '--body', text, ...fromArgs])
-  if (out.ok === false) throw new Failure('unavailable', `orca could not deliver the answer: ${JSON.stringify(out.error).slice(0, 300)}`)
-  return { ok: true }
 }
 
 /** A terminal whose tab Orca lost fails the close with --tab, or passes it and keeps running. */
@@ -354,7 +273,6 @@ await serve(async (r) => {
       const [kind, id] = split(String(r.handle))
       return kind === 'worker' ? pollWorker(id) : pollTerminal(id, o)
     }
-    case 'send': return send(String(r.handle), String(r.text), r.reply_to)
     case 'stop': return stop(String(r.handle))
     case 'transcript': return transcript(String(r.handle))
     case 'strays': return { sessions: (await untracked(String(r.workdir), (r.keep as string[] | undefined) ?? [])).map(({ title, idle_min }) => ({ title, idle_min })) }

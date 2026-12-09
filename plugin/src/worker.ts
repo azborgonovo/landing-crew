@@ -3,7 +3,7 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { decide, readSnapshot } from './guard.ts'
@@ -18,6 +18,10 @@ const expandHome = (path: string) => path.trim().replace(/^~(?=$|\/)/, homedir()
 const clone = () => expandHome(settings.clone) || CLONE
 const dataDir = () => expandHome(settings.dataDir) || clone()
 const cli = () => join(clone(), 'bin', 'landing-crew')
+const quote = (text: string) => (/^[\w@%+=:,./~-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`)
+/** The command that the developer types in a session to approve a call that the guard stopped. */
+const allowCommand = () =>
+  `${resolve(dataDir()) === resolve(clone()) ? '' : `LANDING_CREW_DATA=${quote(dataDir())} `}${quote(cli())} allow`
 
 function folderProblem(): string | null {
   if (existsSync(cli())) return null
@@ -86,7 +90,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await ready
     const snapshot = readSnapshot(join(dataDir(), 'state', 'guard-rules.json')) as { scope?: { workspaces?: string[] } } | null
     if (snapshot?.scope?.workspaces) knownScope = snapshot.scope.workspaces
-    const decision = decide(event, snapshot, Date.now(), knownScope)
+    const decision = decide(event, snapshot, Date.now(), knownScope, allowCommand())
     return decision.deny ? { deny: decision.deny } : undefined
   })
 
@@ -102,8 +106,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('inbox.answer', async ({ id, option }) => {
     await ready
     const answer = await run(['api', 'answer', JSON.stringify({ id, option, by: 'panel' })])
-    // Send the answer to its session now, and not on the next tick.
-    if (answer.ok) followNow()
+    return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
+  })
+
+  orca.panels.handle('inbox.resume', async ({ unit }) => {
+    await ready
+    const answer = await run(['api', 'resume', JSON.stringify({ unit })])
     return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
   })
 

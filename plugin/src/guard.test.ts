@@ -21,22 +21,24 @@ const rules = [
   { match: { tool: '.*' }, verdict: 'allow', reason: 'no rule matched' }
 ]
 
-test('orca_hook_payload: an ask rule denies with the question format, and an allow rule passes', async () => {
+test('orca_hook_payload: an ask rule denies with the approval to ask in the session, and an allow rule passes', async () => {
   const host = mockHost({ settings: { dataDir: snapshotDir(rules), node: 'node' } })
   const worker = await mountWorker(main, { host })
   const asked = await worker.hooks.fire('agent.tool.before', event('Edit', { file_path: 'db/migrations/1.sql' }))
   assert.equal(asked.kind, 'deny')
-  assert.match((asked as { reason: string }).reason, /orchestration ask/)
+  assert.match((asked as { reason: string }).reason, /in this session/)
   const passed = await worker.hooks.fire('agent.tool.before', event('Bash', { command: 'npm test' }))
   assert.equal(passed.kind, 'continue')
   await worker.deactivate()
 })
 
-test('migration_edit_stops_for_decision', async () => {
-  const host = mockHost({ settings: { dataDir: snapshotDir(rules), node: 'node' } })
+test('migration_edit_stops for the allow command of the clone, with the data folder when it is another one', async () => {
+  const dataDir = snapshotDir(rules)
+  const host = mockHost({ settings: { clone: '/opt/landing-crew', dataDir, node: 'node' } })
   const worker = await mountWorker(main, { host })
   const result = await worker.hooks.fire('agent.tool.before', event('Write', { file_path: 'migrations/2.sql', content: 'x' }))
   assert.equal(result.kind, 'deny')
-  assert.match((result as { reason: string }).reason, /guard-call: [0-9a-f]{16}/)
+  const allow = `! LANDING_CREW_DATA=${dataDir} /opt/landing-crew/bin/landing-crew allow [0-9a-f]{16}`
+  assert.match((result as { reason: string }).reason, new RegExp(allow))
   await worker.deactivate()
 })

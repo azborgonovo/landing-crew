@@ -301,8 +301,10 @@ export function projectUnits(events: Envelope[], now: Instant, config: DeliveryC
       goal,
       refs: unitRefs(u),
       urls: [...urls(u), ...(u.item?.url ? [u.item.url] : [])],
+      item_url: u.item?.url || null,
       next_intent: planned.next.get(u.id) ?? null,
       stuck_since: stuckMerged || st.state === 'REGRESSED' ? st.since : null,
+      blocked: model.blockedUnits.get(u.id) ?? null,
       paused: u.paused,
       mark: st.mark
     })
