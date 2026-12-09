@@ -244,14 +244,15 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal((answer!.question as { text: string }).text, 'I need these from you: 1. Check the flag.')
   })
 
-  test('a terminal without a tab that stopped is lost', async () => {
-    const { answer } = await call('orca', 'orca', [terminal({ orphaned: true }), idle], poll('terminal:t1'))
-    assert.equal(answer!.state, 'lost')
+  test('a terminal whose tab was closed still waits for you when it stopped', async () => {
+    const { answer } = await call('orca', 'orca,claude', [terminal({ orphaned: true }), idle, screen(['⏺ Should I rebase?']), ask('INPUT')], pollBare)
+    assert.equal(answer!.state, 'needs_input')
+    assert.equal((answer!.question as { text: string }).text, 'Should I rebase?')
   })
 
-  test('a terminal without a tab that waits on a tool is lost', async () => {
+  test('a terminal whose tab was closed still waits for you when a tool waits', async () => {
     const { answer } = await call('orca', 'orca', [terminal({ orphaned: true, agentWait: { tool: 'Bash' } })], poll('terminal:t1'))
-    assert.equal(answer!.state, 'lost')
+    assert.equal(answer!.state, 'needs_input')
   })
 
   test('a terminal without a tab at work is working', async () => {

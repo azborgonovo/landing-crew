@@ -126,7 +126,7 @@ The Orca adapter also does these things:
 
 - It starts each run as a plain Claude terminal with `orca agent launch`. A finished run and a run that waits for you look the same in a terminal, so it reads the end of the terminal with `outcome_pattern`, or asks `outcome_model` with `outcome_prompt_file`.
 - A handle `worker:<dispatch id>` is an Orca orchestration worker that an earlier version started. The adapter polls, stops, and reads it until it closes, and it starts no new worker.
-- It reports a terminal that lost its tab and stopped as `lost`.
+- A terminal whose tab you closed still runs, so the adapter follows it like any other terminal. It never reports `lost`.
 - If a close with `--tab` leaves the terminal open, it closes the terminal without `--tab`.
 - When a run stops or closes, it moves the saved Claude session of the run to `state/adapters/orca/sessions/`. Else Orca offers to resume it in the work folder.
 - The sweep never closes the terminal of an Orca worker, or a session that a tool prompt keeps waiting for you.
