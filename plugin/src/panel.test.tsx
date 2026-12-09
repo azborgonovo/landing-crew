@@ -4,7 +4,7 @@ import * as panel from './panel'
 
 const status = {
   ok: true,
-  decisions: [{ id: 'c1', question: 'Run merge on app!1?', options: ['run', 'skip'], default: 'skip', expires_at: '2030-01-01T00:00:00.000Z', cost_if_wrong: 'a merge', diff_excerpt: '', url: null }],
+  decisions: [{ id: 'c1', question: 'Run merge on app!1?', options: ['run', 'skip'], default: 'skip', expires_at: '2030-01-01T00:00:00.000Z', cost_if_wrong: 'a merge', diff_excerpt: '', url: 'https://gitlab.example/g/app/-/merge_requests/3' }],
   units: [{ id: 'u1', title: 'x', state: 'MERGED', mark: null, stuck_since: '2026-12-01T00:00:00.000Z', paused: false, urls: ['https://gitlab.example/g/app/-/merge_requests/1'] }],
   runs: [{ lease: 'l1', unit: 'u2', kinds: ['fix-ci'], url: 'https://gitlab.example/g/app/-/merge_requests/2', status: 'needs_input', started_at: '2026-12-01T00:00:00.000Z', reason: '' }],
   health: { runtime_broken: null }
@@ -45,6 +45,24 @@ test('pressing a stuck unit opens its merge request', async () => {
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', label: 'app!1' })
   assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/1' }])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('pressing the link of a decision opens its merge request', async () => {
+  const host = mockHost({ requests: { 'inbox.status': () => status } })
+  const view = await mount(panel, { host })
+  await view.press({ text: 'Open app!3' })
+  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/3' }])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('pressing a running agent opens its merge request', async () => {
+  const host = mockHost({ requests: { 'inbox.status': () => status } })
+  const view = await mount(panel, { host })
+  await view.press({ type: 'ListItem', label: 'app!2' })
+  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/2' }])
   assert.deepEqual(view.refusals, [])
   await view.unmount()
 })

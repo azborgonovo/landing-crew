@@ -1,7 +1,7 @@
 // The decision inbox: decisions to make, stuck units, and running agents. It reads only through
 // the landing-crew Engine API, which serves snapshots, so it opens with no wait on GitLab or Jira.
 import {
-  atom, Badge, Button, Callout, Card, CodeView, EmptyState, Heading, IconButton, List, ListItem, plugin, read,
+  atom, Badge, Button, Callout, Card, CodeView, EmptyState, Heading, IconButton, Link, List, ListItem, plugin, read,
   RelativeTime, Row, set, shell, Stack, Text, type PanelContext
 } from 'orca'
 import type { Card as DecisionCard, Run, Status, Unit } from './protocol.ts'
@@ -64,6 +64,7 @@ function Decision({ card }: { card: DecisionCard }) {
         <Text size="xs" muted>
           Default {card.default}, taken <RelativeTime at={Date.parse(card.expires_at)} />. If wrong: {card.cost_if_wrong}
         </Text>
+        {card.url ? <Link onPress={() => openLink(card.url!)}>{`Open ${target(card.url, card.id)}`}</Link> : null}
         {card.diff_excerpt ? <CodeView code={card.diff_excerpt} language="diff" /> : null}
         <Row gap="xs" wrap>
           {card.options.map((option) => (
@@ -123,7 +124,12 @@ export default function Panel() {
       {runs.length ? (
         <List label="Running agents">
           {runs.map((r: Run) => (
-            <ListItem title={target(r.url, r.unit)} description={`${r.kinds.join(' + ')} · ${r.status}${warning(r) ? ` · ${warning(r)}` : ''}`} icon="agent" />
+            <ListItem
+              title={target(r.url, r.unit)}
+              description={`${r.kinds.join(' + ')} · ${r.status}${warning(r) ? ` · ${warning(r)}` : ''}`}
+              icon="agent"
+              onPress={r.url ? () => openLink(r.url!) : undefined}
+            />
           ))}
         </List>
       ) : <EmptyState title="No agents at work" icon="bot" />}
