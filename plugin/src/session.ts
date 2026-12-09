@@ -2,23 +2,24 @@
 // adapter in adapters/orca/main.ts gives: `terminal:<terminal handle>` or `worker:<dispatch id>`.
 export type OrcaCall = (args: string[]) => Promise<{ ok?: boolean; result?: any; error?: any }>
 
-export async function terminalOf(handle: string, orca: OrcaCall): Promise<string | null> {
+type Lookup = { terminal: string } | { error: string }
+
+const reason = (out: { error?: any }): string => out.error?.message ?? out.error?.code ?? 'no reason given'
+
+export async function terminalOf(handle: string, orca: OrcaCall): Promise<Lookup> {
   const [kind, id] = [handle.slice(0, handle.indexOf(':')), handle.slice(handle.indexOf(':') + 1)]
-  if (!id) return null
-  if (kind === 'terminal') return id
-  if (kind !== 'worker') return null
+  if (kind === 'terminal' && id) return { terminal: id }
+  if (kind !== 'worker' || !id) return { error: `no Orca terminal for the session ${handle}` }
   const show = await orca(['orchestration', 'worker-show', '--dispatch', id])
+  if (show.ok === false) return { error: `Orca did not find the session ${handle}: ${reason(show)}` }
   const terminal = show.result?.terminal
-  return typeof terminal === 'string' && terminal ? terminal : null
+  return typeof terminal === 'string' && terminal ? { terminal } : { error: `no Orca terminal for the session ${handle}` }
 }
 
 export async function focusSession(handle: string, orca: OrcaCall): Promise<{ ok: boolean; error?: string }> {
-  const terminal = await terminalOf(handle, orca)
-  if (!terminal) return { ok: false, error: `no Orca terminal for the session ${handle}` }
-  const out = await orca(['terminal', 'switch', '--terminal', terminal])
-  if (out.ok === false) {
-    const reason = out.error?.message ?? out.error?.code ?? 'no reason given'
-    return { ok: false, error: `Orca did not show the terminal of ${handle}: ${reason}` }
-  }
+  const found = await terminalOf(handle, orca)
+  if ('error' in found) return { ok: false, error: found.error }
+  const out = await orca(['terminal', 'switch', '--terminal', found.terminal])
+  if (out.ok === false) return { ok: false, error: `Orca did not show the terminal of ${handle}: ${reason(out)}` }
   return { ok: true }
 }

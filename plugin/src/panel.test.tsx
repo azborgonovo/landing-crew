@@ -8,7 +8,8 @@ const status = {
     { id: 'c2', question: 'Push the fix?', options: ['yes', 'no'], default: 'no', expires_at: '2030-01-01T00:00:00.000Z', cost_if_wrong: 'a push', diff_excerpt: '', url: 'https://gitlab.example/g/app/-/merge_requests/2', lease: 'l1' }],
   units: [{ id: 'u1', title: 'x', state: 'MERGED', mark: null, stuck_since: '2026-12-01T00:00:00.000Z', paused: false, urls: ['https://gitlab.example/g/app/-/merge_requests/1'] }],
   runs: [{ lease: 'l1', unit: 'u2', kinds: ['fix-ci'], url: 'https://gitlab.example/g/app/-/merge_requests/2', handle: 'worker:ctx_1', status: 'needs_input', started_at: '2026-12-01T00:00:00.000Z', reason: '' },
-    { lease: 'l2', unit: 'u3', kinds: ['merge'], url: 'https://gitlab.example/g/app/-/merge_requests/4', handle: '', status: 'working', started_at: '2026-12-01T00:00:00.000Z', reason: '' }],
+    { lease: 'l2', unit: 'u3', kinds: ['merge'], url: 'https://gitlab.example/g/app/-/merge_requests/4', handle: '', status: 'working', started_at: '2026-12-01T00:00:00.000Z', reason: '' },
+    { lease: 'l3', unit: 'u4', kinds: ['fix-ci'], url: 'https://gitlab.example/g/app/-/merge_requests/5', handle: 'worker:ctx_3', status: 'failed', started_at: '2026-12-01T00:00:00.000Z', reason: '' }],
   health: { runtime_broken: null }
 }
 
@@ -16,7 +17,7 @@ test('shows_three_lists', async () => {
   const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => status } }) })
   assert.ok(view.find({ text: 'Decisions (2)' }))
   assert.ok(view.find({ text: 'Stuck units (1)' }))
-  assert.ok(view.find({ text: 'Running agents (2)' }))
+  assert.ok(view.find({ text: 'Running agents (3)' }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -75,6 +76,16 @@ test('pressing a running agent with no session opens its merge request', async (
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', label: 'app!4' })
   assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/4' }])
+  await view.unmount()
+})
+
+test('pressing a run that ended opens its merge request', async () => {
+  const focused: unknown[] = []
+  const host = mockHost({ requests: { 'inbox.status': () => status, 'inbox.focus': (input) => (focused.push(input), { ok: true }) } })
+  const view = await mount(panel, { host })
+  await view.press({ type: 'ListItem', label: 'app!5' })
+  assert.deepEqual(focused, [])
+  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/5' }])
   await view.unmount()
 })
 

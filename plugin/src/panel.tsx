@@ -94,6 +94,8 @@ function Decision({ card, session }: { card: DecisionCard; session: string | nul
   )
 }
 
+const live = (r: Run): boolean => r.status === 'working' || r.status === 'needs_input' || r.status === 'unknown'
+
 const warning = (r: Run): string | null =>
   r.status === 'needs_input' ? 'needs you'
     : r.status === 'unknown' ? 'state unknown'
@@ -106,7 +108,7 @@ export default function Panel() {
   const cards = s?.decisions ?? []
   const stuck = (s?.units ?? []).filter((u: Unit) => u.stuck_since || u.state === 'REGRESSED' || u.paused)
   const runs = s?.runs ?? []
-  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease)?.handle || null
+  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease && live(r))?.handle || null
   return (
     <Stack gap="md">
       <Row justify="between">
@@ -141,7 +143,7 @@ export default function Panel() {
               title={target(r.url, r.unit)}
               description={`${r.kinds.join(' + ')} · ${r.status}${warning(r) ? ` · ${warning(r)}` : ''}`}
               icon="agent"
-              onPress={r.handle ? () => openSession(r.handle) : r.url ? () => openLink(r.url!) : undefined}
+              onPress={r.handle && live(r) ? () => openSession(r.handle) : r.url ? () => openLink(r.url!) : undefined}
             />
           ))}
         </List>

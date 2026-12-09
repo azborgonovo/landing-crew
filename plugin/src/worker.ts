@@ -51,16 +51,20 @@ async function loadSettings(orca: OrcaWorkerApi): Promise<void> {
   settings.orca = typeof all.orca === 'string' && all.orca ? expandHome(all.orca) : 'orca'
 }
 
+// Orca puts its CLI folder on the PATH of its terminals, but not always on the PATH of a plugin worker.
+const orcaBin = () =>
+  settings.orca === 'orca' && process.env.ORCA_CLI_BIN_DIR ? join(process.env.ORCA_CLI_BIN_DIR, 'orca') : settings.orca
+
 function orcaCommand(args: string[]): Promise<{ ok?: boolean; result?: unknown; error?: unknown }> {
   return new Promise((resolve) => {
-    execFile(settings.orca, [...args, '--json'], { timeout: 30_000 }, (err, stdout) => {
+    execFile(orcaBin(), [...args, '--json'], { timeout: 30_000 }, (err, stdout) => {
       try {
         resolve(JSON.parse(stdout) as { ok?: boolean })
       } catch {
         const missing = (err as { code?: string } | null)?.code === 'ENOENT'
         resolve({
           ok: false,
-          error: { message: missing ? `${settings.orca} does not exist. Set "Orca command" in the settings of the Landing crew plugin.` : (err?.message ?? 'orca gave no JSON answer') }
+          error: { message: missing ? `${orcaBin()} does not exist. Set "Orca command" in the settings of the Landing crew plugin.` : (err?.message ?? 'orca gave no JSON answer') }
         })
       }
     })
@@ -99,6 +103,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('inbox.focus', async ({ handle }) => {
     await ready
-    return focusSession(handle, orcaCommand)
+    const result = await focusSession(handle, orcaCommand)
+    if (!result.ok) orca.log(`inbox.focus ${handle}: ${result.error}`)
+    return result
   })
 }

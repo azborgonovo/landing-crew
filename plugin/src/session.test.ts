@@ -17,20 +17,20 @@ function fakeOrca(answers: Record<string, unknown>): { orca: OrcaCall; calls: st
 
 test('a terminal handle names its terminal', async () => {
   const { orca, calls } = fakeOrca({})
-  assert.equal(await terminalOf('terminal:term_1', orca), 'term_1')
+  assert.deepEqual(await terminalOf('terminal:term_1', orca), { terminal: 'term_1' })
   assert.deepEqual(calls, [])
 })
 
 test('a worker handle is looked up for its terminal', async () => {
   const { orca, calls } = fakeOrca({ 'orchestration worker-show': { ok: true, result: { terminal: 'term_2' } } })
-  assert.equal(await terminalOf('worker:ctx_1', orca), 'term_2')
+  assert.deepEqual(await terminalOf('worker:ctx_1', orca), { terminal: 'term_2' })
   assert.deepEqual(calls, [['orchestration', 'worker-show', '--dispatch', 'ctx_1']])
 })
 
 test('an unknown handle has no terminal', async () => {
   const { orca } = fakeOrca({})
-  assert.equal(await terminalOf('chat:abc', orca), null)
-  assert.equal(await terminalOf('', orca), null)
+  assert.deepEqual(await terminalOf('chat:abc', orca), { error: 'no Orca terminal for the session chat:abc' })
+  assert.deepEqual(await terminalOf('', orca), { error: 'no Orca terminal for the session ' })
 })
 
 test('focus switches to the terminal of the session', async () => {
@@ -39,8 +39,13 @@ test('focus switches to the terminal of the session', async () => {
   assert.deepEqual(calls.at(-1), ['terminal', 'switch', '--terminal', 'term_2'])
 })
 
+test('focus reports why Orca did not find the worker', async () => {
+  const { orca } = fakeOrca({ 'orchestration worker-show': { ok: false, error: { message: '/no/such/orca does not exist' } } })
+  assert.deepEqual(await focusSession('worker:ctx_9', orca), { ok: false, error: 'Orca did not find the session worker:ctx_9: /no/such/orca does not exist' })
+})
+
 test('focus reports a worker that has no terminal', async () => {
-  const { orca } = fakeOrca({ 'orchestration worker-show': { ok: false, error: { code: 'not_found' } } })
+  const { orca } = fakeOrca({ 'orchestration worker-show': { ok: true, result: {} } })
   assert.deepEqual(await focusSession('worker:ctx_9', orca), { ok: false, error: 'no Orca terminal for the session worker:ctx_9' })
 })
 
@@ -64,10 +69,28 @@ test('the worker runs the orca command of the settings', async () => {
   await worker.deactivate()
 })
 
+test('the worker uses the orca of ORCA_CLI_BIN_DIR when no orca command is set', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lc-orca-bin-'))
+  const log = join(dir, 'args.log')
+  writeFileSync(join(dir, 'orca'), `#!/bin/sh\necho "$@" >> ${JSON.stringify(log)}\necho '{"ok":true,"result":{}}'\n`)
+  chmodSync(join(dir, 'orca'), 0o755)
+  const before = process.env.ORCA_CLI_BIN_DIR
+  process.env.ORCA_CLI_BIN_DIR = dir
+  try {
+    const worker = await mountWorker(main, { host: mockHost({ settings: {} }) })
+    assert.deepEqual(await worker.request('inbox.focus', { handle: 'terminal:term_1' }), { ok: true })
+    assert.equal(readFileSync(log, 'utf8').trim(), 'terminal switch --terminal term_1 --json')
+    await worker.deactivate()
+  } finally {
+    if (before === undefined) delete process.env.ORCA_CLI_BIN_DIR
+    else process.env.ORCA_CLI_BIN_DIR = before
+  }
+})
+
 test('the worker names the setting when the orca command does not exist', async () => {
   const worker = await mountWorker(main, { host: mockHost({ settings: { orca: '/no/such/orca' } }) })
-  const result = (await worker.request('inbox.focus', { handle: 'terminal:term_1' })) as { ok: boolean; error: string }
+  const result = (await worker.request('inbox.focus', { handle: 'worker:ctx_1' })) as { ok: boolean; error: string }
   assert.equal(result.ok, false)
-  assert.match(result.error, /\/no\/such\/orca does not exist\. Set "Orca command"/)
+  assert.match(result.error, /Orca did not find the session worker:ctx_1: \/no\/such\/orca does not exist\. Set "Orca command"/)
   await worker.deactivate()
 })
