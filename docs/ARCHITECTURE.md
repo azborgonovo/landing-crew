@@ -121,7 +121,7 @@ Delivery plans these intent kinds:
 | `fix-ci` | The latest pipeline failed because of your change. A pending rebase replaces it. A failure that the target branch has too is skipped with a notification. |
 | `address-comments` | A person or the review bot left unresolved threads. |
 | `triage` | The query finds a work item with no triage comment. |
-| `verify` | The change is in production for `delivery.verifyAfterMin`. |
+| `verify` | The change is in production for `delivery.verifyAfterMin`. Each deploy gets one verify run. After `landing-crew retry`, the unit gets one more, and the engine forgets the verify runs before the retry. |
 | `release`, `announce`, `close`, `open-regression` | The later steps of the delivery. They are off by default. |
 
 An intent has a stable id that comes from its kind, its unit, and its signals. So a second tick plans the same intent with the same id, and Dispatch starts it once.

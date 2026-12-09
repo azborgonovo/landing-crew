@@ -110,6 +110,7 @@ landing-crew answer <card> run|skip  # start or skip a step that waits
 landing-crew allow <guard-call>      # approve one tool call that the guard stopped
 landing-crew tail <session> [lines]  # the end of the transcript of one session
 landing-crew pause <unit>            # stop the planning for one unit (resume <unit> starts it again)
+landing-crew retry <unit>            # verify a unit in production again
 landing-crew stop <session>          # close one session on the next tick
 ```
 

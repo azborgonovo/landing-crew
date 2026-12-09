@@ -6,7 +6,7 @@ import { LAST_TICK, type Store } from '../store/index.ts'
 
 export type ApiAnswer = { ok: true; [key: string]: unknown } | { ok: false; error: string }
 
-export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'allow', 'repair_runtime'] as const
+export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'allow', 'retry', 'repair_runtime'] as const
 export type Call = (typeof CALLS)[number]
 
 export const PROJECTIONS = { units: 'units', cards: 'cards', runs: 'runs', health: 'health' } as const
@@ -75,6 +75,15 @@ export async function callApi(store: Store, call: string, args: Record<string, u
       return write(store, () => {
         if (!store.projection<RunView[]>(PROJECTIONS.runs).some((r) => r.lease === lease)) return fail(`no open run ${lease}`)
         return envelope('run.stop_requested', new Date().toISOString(), [], { lease })
+      })
+    }
+    case 'retry': {
+      const id = String(args.unit ?? '')
+      return write(store, () => {
+        const unit = store.projection<UnitView[]>(PROJECTIONS.units).find((u) => u.id === id)
+        if (!unit) return fail(`no unit ${id}`)
+        if (!['DEPLOYED', 'VERIFYING'].includes(unit.state)) return fail(`retry plans the verify step again, but ${id} is at ${unit.state}`)
+        return envelope('unit.retried', new Date().toISOString(), [], { unit: id })
       })
     }
     case 'allow': {

@@ -67,6 +67,8 @@ export interface Unit {
   announced: Seen | null
   runs: Run[]
   paused: boolean
+  /** The last time you asked to plan the verify step of the unit again. */
+  retriedAt: Instant | null
   lastState: { state: string; at: Instant } | null
   lastActivity: Instant
 }
@@ -102,7 +104,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
     if (!u) {
       u = {
         id, role, changes: new Map(), item: null, triage: [], flags: [], regressions: [], announced: null,
-        runs: [], paused: false, lastState: null, lastActivity: at
+        runs: [], paused: false, retriedAt: null, lastState: null, lastActivity: at
       }
       units.set(id, u)
     }
@@ -206,6 +208,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
       }
       case 'unit.paused': { const u = units.get(String(p.unit)); if (u) u.paused = true; break }
       case 'unit.resumed': { const u = units.get(String(p.unit)); if (u) u.paused = false; break }
+      case 'unit.retried': { const u = units.get(String(p.unit)); if (u) u.retriedAt = e.at; break }
       case 'unit.stuck_digest': digestDays.add(String(p.day)); break
       case 'intent.blocked': blockedUnits.set(String(p.unit), { reason: String(p.reason ?? ''), since: e.at }); break
       case 'intent.unblocked': blockedUnits.delete(String(p.unit)); break

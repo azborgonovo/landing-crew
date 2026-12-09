@@ -171,6 +171,7 @@ The panel and the CLI call the Engine API through `landing-crew api <call> [json
 | `list_runs` | none | `runs` |
 | `answer` | `id`, `option`, `by` | `event` |
 | `pause`, `resume` | `unit` | `event` |
+| `retry` | `unit`, a unit at `DEPLOYED` or `VERIFYING` | `event` |
 | `stop` | `lease` | `event` |
 | `allow` | `call`, the 16 hexadecimal characters of a `guard-call` | `event` |
 | `repair_runtime` | none | `event` |

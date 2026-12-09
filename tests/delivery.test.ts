@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { checkIntent, checkUnitView, type Envelope } from '../src/core/index.ts'
+import { checkIntent, checkUnitView, envelope, type Envelope } from '../src/core/index.ts'
 import { buildModel, plan, projectUnits, unitState } from '../src/delivery/index.ts'
 import { at, change, deliveryConfig, recv, runFinished, runStarted } from './helpers.ts'
 
@@ -177,6 +177,30 @@ describe('Delivery behavior tests', () => {
       assert.equal(first.events.filter((e) => e.type === 'notice.requested').length, 1)
       const later = plan([...events, ...first.events], at(2900), verifyCfg)
       assert.equal(later.events.filter((e) => e.type === 'notice.requested').length, 0)
+    })
+
+    test('a retry plans the verify step again after a failed verify run, once', () => {
+      const c = change()
+      const signals = (out: { intents: { signals: string[] }[] }) => out.intents[0]!.signals
+      const before = [merged(c), deployed(c, 10)]
+      const first = plan(before, at(71), verifyCfg)
+      const failed = [...before, runStarted('l1', c.ref, ['verify'], signals(first), { at: at(72) }), runFinished('l1', 'failed', '', at(80))]
+      assert.equal(stateOf(failed, c.ref, at(90), verifyCfg).mark, 'verify failed')
+      assert.deepEqual(plan(failed, at(90), verifyCfg).intents, [])
+      const retried = [...failed, envelope('unit.retried', at(100), [], { unit: c.ref })]
+      assert.deepEqual(stateOf(retried, c.ref, at(101), verifyCfg), { state: 'DEPLOYED', mark: null, since: at(10) })
+      const again = plan(retried, at(101), verifyCfg)
+      assert.deepEqual(again.intents.map((i) => i.kind), ['verify'])
+      const started = [...retried, runStarted('l2', c.ref, ['verify'], signals(again), { at: at(102) })]
+      assert.equal(stateOf(started, c.ref, at(103), verifyCfg).state, 'VERIFYING')
+      assert.deepEqual(plan([...started, runFinished('l2', 'failed', '', at(110))], at(111), verifyCfg).intents, [])
+    })
+
+    test('a retry plans the verify step of a unit that was in production at the first run', () => {
+      const c = change()
+      const events = [merged(c), recv('deploy.succeeded', { change: c, env: 'production', sha: 'd1' }, { baseline: true, at: at(2) }),
+        envelope('unit.retried', at(400), [], { unit: c.ref })]
+      assert.deepEqual(plan(events, at(500), verifyCfg).intents.map((i) => i.kind), ['verify'])
     })
 
     test('an MR already in production at the first run starts no verify session', () => {

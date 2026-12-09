@@ -113,6 +113,17 @@ describe('Engine API behavior tests', () => {
     assert.deepEqual(checkUnitView(unit), [])
   })
 
+  test('retry records the unit only when it is in production', async () => {
+    const deployed = [recv('change.merged', { change: c, sha: 'a', merged_at: at(1) }, { received: at(1) }),
+      recv('deploy.succeeded', { change: c, env: 'production', sha: 'd1' }, { received: at(2), at: at(2), refs: [c.ref, 'deploy:production@d1'] })]
+    const store = await storeWith(deployed)
+    assert.deepEqual(await callApi(store, 'retry', { unit: c.ref }), { ok: true, event: 'unit.retried' })
+    assert.deepEqual(store.read().at(-1)!.payload, { unit: c.ref })
+    assert.match((await callApi(store, 'retry', { unit: 'unit:none' }) as { error: string }).error, /no unit unit:none/)
+    const inReview = await storeWith([recv('change.opened', { change: c })])
+    assert.match((await callApi(inReview, 'retry', { unit: c.ref }) as { error: string }).error, /is at IN_REVIEW/)
+  })
+
   test('no_adapter_calls', async () => {
     const store = await storeWith([])
     const before = process.env.PATH

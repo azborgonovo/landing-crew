@@ -19,6 +19,7 @@ const USAGE = `Usage: landing-crew <command>
   answer <card> <option>       Answer a decision card.
   allow <guard-call>           Allow one tool call that the guard stopped. Type it in the session as ! landing-crew allow <guard-call>.
   pause <unit> | resume <unit> Stop or restart the planning for one unit.
+  retry <unit>                 Plan the verify step of a deployed unit again, on the next tick.
   stop <lease>                 Stop one session on the next tick.
   close-finished               Close the finished sessions now.
   tail <lease> [lines]         Print the end of one session.
@@ -97,6 +98,12 @@ async function cardId(engineDir: string, config: Config, prefix: string): Promis
   return match.length === 1 ? match[0]!.id : prefix
 }
 
+/** Finds a unit by its id, or by the name that status prints, such as `app!12` or `PROJ-7`. */
+export function unitId(units: UnitView[], name: string): string {
+  const match = units.filter((u) => u.id === name || u.urls.some((url) => target(url, '') === name))
+  return match.length === 1 ? match[0]!.id : name
+}
+
 async function leaseId(engineDir: string, config: Config, prefix: string): Promise<string> {
   const { store } = buildEngine(config, engineDir)
   const answer = await callApi(store, 'list_runs')
@@ -170,9 +177,12 @@ export async function main(argv: string[]): Promise<number> {
       return 0
     }
     case 'pause':
-    case 'resume': {
+    case 'resume':
+    case 'retry': {
       if (args.length !== 1) return fail(`Usage: landing-crew ${command} <unit>`)
-      return done(await api(command, { unit: args[0] }))
+      const units = await api('list_units', { all: true })
+      const unit = units.ok ? unitId(units.units as UnitView[], args[0]!) : args[0]!
+      return done(await api(command, { unit }))
     }
     case 'stop': {
       if (args.length !== 1) return fail('Usage: landing-crew stop <session>')

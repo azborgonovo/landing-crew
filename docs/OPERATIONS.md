@@ -12,7 +12,8 @@ This document explains how to run landing-crew, switch from agent-dispatcher, an
 | `landing-crew decisions` | Shows the steps that wait to start: the decision cards of the steps of class 5 or higher. |
 | `landing-crew answer <card> run\|skip` | Starts or skips a step that waits. The first characters of the card id are enough. |
 | `landing-crew allow <guard-call>` | Allows one tool call that the guard stopped, for 24 hours. Type it in the session of the agent, as `! landing-crew allow <guard-call>`. The guard stops an agent that runs it. |
-| `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. |
+| `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. The name that `status` prints, such as `app!12` or `PROJ-7`, is enough. |
+| `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. Use it after a verify run failed, or after you stopped one. |
 | `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
 | `landing-crew close-finished` | Closes the finished sessions now. It waits for a running tick. |
 | `landing-crew tail <session> [lines]` | Prints the end of the transcript of one session. |
@@ -147,6 +148,7 @@ A step of class 5 or higher waits to start under "Stuck units". Press "Start" or
 | An agent in the automations worktree gets "the guard snapshot is older than its ttl". | The clock job does not run. | Run `launchctl print gui/$(id -u)/local.landing-crew`, or `landing-crew install` again. |
 | A tick stops with "Stopped: ... in the configuration". | The configuration has an error. | Run `landing-crew install --check`, and fix `landing-crew.local.json`. |
 | A unit stays at `MERGED` with the mark `no production deploy`. | The project has no available environment named in `codeHost.prodEnvironments` with a deploy. | Add the name of the production environment of the project to `codeHost.prodEnvironments` in `landing-crew.local.json`, or ignore the unit. |
+| A verify run failed or you stopped it, and the unit has the mark `verify failed`. | landing-crew plans one verify run for each deploy. | Run `landing-crew retry <unit>`. |
 | A step does not start on a merge request. | Your own work or agent is on the branch, or the daily limit is reached. | Look under "Stuck units" in the panel, or run `landing-crew status --all`, and read `logs/landing-crew.log`. |
 | `! landing-crew allow` says "command not found". | `bin/` of the clone is not on the `PATH` of your shell. | Type the full path that the guard gave the agent, or put `bin/` on your `PATH`. |
 | An old "landing-crew coordinator" terminal is open in the work folder. | Earlier versions sent the questions of the agents to it. landing-crew no longer uses it. | Close the terminal. |

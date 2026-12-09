@@ -44,7 +44,9 @@ function forwardState(u: Unit, now: Instant, config: DeliveryConfig): UnitState 
     return { state: 'MERGED', mark, since: maxTime(live.map((c) => c.merged!.at)) }
   }
   const deployed = maxTime(live.map((c) => deployedAt(c)!))!
-  const verify = u.runs.filter((r) => r.kinds.includes('verify') && ms(r.at) >= ms(deployed)).at(-1)
+  // A retry forgets the verify runs before it, so a failed or stopped one no longer marks the unit.
+  const from = maxTime([deployed, u.retriedAt].filter((t): t is Instant => !!t))!
+  const verify = u.runs.filter((r) => r.kinds.includes('verify') && ms(r.at) >= ms(from)).at(-1)
   if (!verify) return { state: 'DEPLOYED', mark: null, since: deployed }
   if (verify.outcome === null) return { state: 'VERIFYING', mark: null, since: verify.at }
   if (verify.outcome !== 'succeeded') return { state: 'DEPLOYED', mark: 'verify failed', since: deployed }
@@ -198,10 +200,13 @@ function lifecycle(u: Unit, st: UnitState, model: Model, now: Instant, out: Plan
     case 'DEPLOYED': {
       if (!on('verify') || st.mark === 'verify failed') return null
       const deploys = liveChanges(u).flatMap((c) => c.deploys)
+      const retry = u.retriedAt ? `${u.id}:retry@${u.retriedAt}` : null
+      const retrying = retry !== null && !model.consumed.has(retry)
       // A unit that was already in production when the adapter first ran was checked before.
-      if (deploys.some((d) => d.baseline)) return null
-      const ids = deploys.map((d) => d.signal.id)
-      if (ids.every((id) => model.consumed.has(id))) return null
+      if (!retrying && deploys.some((d) => d.baseline)) return null
+      const deployIds = deploys.map((d) => d.signal.id)
+      if (!retrying && deployIds.every((id) => model.consumed.has(id))) return null
+      const ids = retrying ? [...deployIds, retry] : deployIds
       if (ms(now) - ms(st.since!) < minutes(config.verifyAfterMin)) return 'wait'
       out.intents.push(makeIntent('verify', u, null, ids, `in production since ${st.since!.slice(0, 16).replace('T', ' ')} UTC`))
       return 'verify'
