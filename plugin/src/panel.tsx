@@ -2,7 +2,7 @@
 // the landing-crew Engine API, which serves snapshots, so it opens with no wait on GitLab or Jira.
 import {
   atom, Badge, Button, Callout, Card, CodeView, EmptyState, Heading, IconButton, List, ListItem, plugin, read,
-  RelativeTime, Row, set, Stack, Text, type PanelContext
+  RelativeTime, Row, set, shell, Stack, Text, type PanelContext
 } from 'orca'
 import type { Card as DecisionCard, Run, Status, Unit } from './protocol.ts'
 
@@ -37,6 +37,14 @@ async function answer(card: DecisionCard, option: string): Promise<void> {
     set(error, (err as Error).message)
   } finally {
     set(busy, null)
+  }
+}
+
+async function openLink(url: string): Promise<void> {
+  try {
+    await shell.openExternal(url)
+  } catch (err) {
+    set(error, (err as Error).message)
   }
 }
 
@@ -102,7 +110,12 @@ export default function Panel() {
       {stuck.length ? (
         <List label="Stuck units">
           {stuck.map((u: Unit) => (
-            <ListItem title={target(u.urls[0] ?? null, u.id)} description={[u.state, u.mark, u.paused ? 'paused' : null].filter(Boolean).join(' · ')} icon="warning" />
+            <ListItem
+              title={target(u.urls[0] ?? null, u.id)}
+              description={[u.state, u.mark, u.paused ? 'paused' : null].filter(Boolean).join(' · ')}
+              icon="warning"
+              onPress={u.urls[0] ? () => openLink(u.urls[0]!) : undefined}
+            />
           ))}
         </List>
       ) : <EmptyState title="Nothing is stuck" icon="check" />}

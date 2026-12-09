@@ -49,6 +49,8 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
+If you press a unit in the "Stuck units" list, its merge request opens in your browser. Orca asks you to allow the GitLab host on the first press.
+
 Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
 
 The guard tests the tool calls of agents in the automations worktree only. If the clock job stops, the rules snapshot gets old after 15 minutes. The guard then denies every call in that worktree, until a tick runs again.

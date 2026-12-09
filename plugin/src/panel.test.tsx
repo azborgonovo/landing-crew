@@ -39,3 +39,12 @@ test('api_error_shown', async () => {
   assert.ok(view.find({ text: 'Decisions (1)' }))
   await view.unmount()
 })
+
+test('pressing a stuck unit opens its merge request', async () => {
+  const host = mockHost({ requests: { 'inbox.status': () => status } })
+  const view = await mount(panel, { host })
+  await view.press({ type: 'ListItem', label: 'app!1' })
+  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://gitlab.example/g/app/-/merge_requests/1' }])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
