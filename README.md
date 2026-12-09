@@ -75,7 +75,7 @@ Each tick does these steps:
 4. It decides for each step: start it, start it and tell you, or ask you first.
 5. It starts a session for each approved step, and it follows the open sessions.
 
-A work unit has at most one session at a time. When an agent changes its status, the Orca plugin starts a short tick that only follows the sessions, so the panel shows the change at once. landing-crew closes a completed session after 30 minutes without activity.
+A work unit has at most one session at a time. When an agent changes its status, the Orca plugin starts a short tick that only follows the sessions, so the panel shows the change at once. landing-crew closes a completed session after 30 minutes without activity. An address-comments session stays with the dispatched agents after it finishes, with the badge "Review", so that you can follow up on its fixes. Press "Mark complete" to move it to Completed, or close the session. It closes on its own after one day without activity.
 
 ### What it handles
 
@@ -114,6 +114,7 @@ landing-crew tail <session> [lines]  # the end of the transcript of one session
 landing-crew pause <unit>            # stop the planning for one unit (resume <unit> starts it again)
 landing-crew retry <unit>            # verify a unit in production again
 landing-crew stop <session>          # close one session on the next tick
+landing-crew complete <session>      # mark a session in review complete
 ```
 
 [Operations](docs/OPERATIONS.md#commands) lists every command.

@@ -5,7 +5,7 @@ import {
   type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Verdict
 } from '../core/index.ts'
 import type { RunPoll, RuntimePort } from '../ports/index.ts'
-import { idleSince, readLeases, waitsForInput, type Lease, type LeaseBook } from './leases.ts'
+import { idleSince, readLeases, restingSince, waitsForInput, waitsForReview, type Lease, type LeaseBook } from './leases.ts'
 
 export interface DispatchConfig {
   skills: Record<string, string>
@@ -159,9 +159,11 @@ class Runs {
     if (lease.unknownSince) this.emit('run.known', lease, { lease: l.lease })
 
     if (poll.state === 'stopped') {
+      const when = waitsForInput(lease) ? 'while it waited for you' : lease.finished ? 'after it finished' : 'while it was at work'
       this.emit('run.stopped', lease, { lease: l.lease })
-      this.emit('lease.released', lease, { lease: l.lease, reason: 'the session was closed' })
-      this.input.log(`The ${what} was closed`)
+      this.emit('lease.released', lease, { lease: l.lease, reason: `the session was closed ${when}` })
+      this.input.log(`The ${what} was closed ${when}`)
+      if (!lease.finished && !waitsForInput(lease)) this.say(`Claude ${this.label(lease)} session closed`, `${l.url ?? l.unit}: it closed ${when}`)
       return
     }
 
@@ -198,9 +200,11 @@ class Runs {
     // done
     if (!lease.finished) {
       const outcome = poll.outcome ?? 'succeeded'
-      this.emit('run.finished', lease, { lease: l.lease, outcome, evidence: poll.evidence ?? '' })
+      const review = outcome === 'succeeded' && l.kinds.some((k) => this.c.keepOpenKinds.includes(k))
+      this.emit('run.finished', lease, { lease: l.lease, outcome, evidence: poll.evidence ?? '', ...(review ? { review } : {}) })
       this.input.log(`The ${what} finished: ${outcome}`)
-      if (outcome === 'succeeded') this.say(`Claude ${this.label(lease)} finished`, l.url ?? l.unit)
+      if (review) this.say(`Claude ${this.label(lease)} waits for your review`, l.url ?? l.unit)
+      else if (outcome === 'succeeded') this.say(`Claude ${this.label(lease)} finished`, l.url ?? l.unit)
       else this.say(`Claude ${this.label(lease)} needs you`, `${l.url}: the run failed`)
       return
     }
@@ -212,9 +216,8 @@ class Runs {
       }
       return
     }
-    const idle = idleSince(lease) ?? lease.finished.at
-    const keep = lease.finished.outcome !== 'succeeded' || l.kinds.some((k) => this.c.keepOpenKinds.includes(k))
-    if (keep) {
+    const idle = restingSince(lease) ?? lease.finished.at
+    if (lease.finished.outcome !== 'succeeded' || waitsForReview(lease)) {
       if (this.c.releaseLockAfterMin > 0 && ms(this.now) - ms(idle) >= minutes(this.c.releaseLockAfterMin)) {
         await this.close(lease, `no activity for ${this.c.releaseLockAfterMin} min`, true)
       }

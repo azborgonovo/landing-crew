@@ -91,8 +91,10 @@ export function runStarted(lease: string, unit: string, kinds: string[], signals
   }, stableId('run', lease))
 }
 
-export const runFinished = (lease: string, outcome: 'succeeded' | 'failed', evidence = '', when: Instant = at(1)): Envelope =>
-  envelope('run.finished', when, [`lease:${lease}`], { lease, outcome, evidence })
+export const runFinished = (lease: string, outcome: 'succeeded' | 'failed', evidence = '', when: Instant = at(1), review = false): Envelope =>
+  envelope('run.finished', when, [`lease:${lease}`], { lease, outcome, evidence, ...(review ? { review } : {}) })
+
+export const runCompleted = (lease: string, when: Instant): Envelope => envelope('run.completed', when, [`lease:${lease}`], { lease })
 
 /** An AgentRuntime that answers from a script and records every call. */
 export class FakeRuntime implements RuntimePort {

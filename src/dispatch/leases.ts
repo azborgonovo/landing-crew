@@ -5,7 +5,9 @@ export interface Lease {
   started: RunStarted
   startedAt: Instant
   needsInput: { id: string; at: Instant; text: string; summary: string | null }[]
-  finished: { outcome: string; evidence: string; at: Instant } | null
+  finished: { outcome: string; evidence: string; at: Instant; review: boolean } | null
+  /** When you marked a finished run of a review kind complete. */
+  completedAt: Instant | null
   /** The last time the run was seen at work after it finished or asked. */
   resumedAt: Instant | null
   unknownSince: Instant | null
@@ -31,7 +33,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
       case 'run.started': {
         const started = p as unknown as RunStarted
         book.open.set(started.lease, {
-          started, startedAt: e.at, needsInput: [], finished: null, resumedAt: null,
+          started, startedAt: e.at, needsInput: [], finished: null, completedAt: null, resumedAt: null,
           unknownSince: null, notified: new Set(), stopRequested: false, closeFailed: false
         })
         const day = e.at.slice(0, 10)
@@ -51,10 +53,11 @@ export function readLeases(events: Envelope[]): LeaseBook {
       }
       case 'run.finished': {
         const f = p as unknown as RunFinished
-        if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, at: e.at }
+        if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, at: e.at, review: f.review === true }
         break
       }
       case 'run.resumed': if (lease) lease.resumedAt = e.at; break
+      case 'run.completed': if (lease) lease.completedAt = e.at; break
       case 'run.unknown': if (lease) lease.unknownSince = e.at; break
       case 'run.known': if (lease) lease.unknownSince = null; break
       case 'run.notified': lease?.notified.add(String(p.what)); break
@@ -79,6 +82,19 @@ export function idleSince(lease: Lease): Instant | null {
   return lease.resumedAt && ms(lease.resumedAt) > ms(last) ? null : last
 }
 
+/** The time since which a finished run has rested: its last activity, or when you marked it complete if that came later. */
+export function restingSince(lease: Lease): Instant | null {
+  const idle = idleSince(lease)
+  const done = lease.completedAt
+  if (!idle || !done) return idle
+  return ms(done) > ms(idle) ? done : idle
+}
+
+/** A finished run of a review kind that you did not mark complete yet. */
+export function waitsForReview(lease: Lease): boolean {
+  return !!lease.finished?.review && lease.finished.outcome === 'succeeded' && !lease.completedAt
+}
+
 export function waitsForInput(lease: Lease): boolean {
   const asked = lease.needsInput.at(-1)
   if (!asked) return false
@@ -93,12 +109,12 @@ export function runViews(events: Envelope[]): RunView[] {
     const waiting = waitsForInput(l)
     const status: RunView['status'] = l.unknownSince ? 'unknown'
       : waiting ? 'needs_input'
-      : l.finished && idle ? (l.finished.outcome === 'succeeded' ? 'finished' : 'failed')
+      : l.finished && idle ? (l.finished.outcome !== 'succeeded' ? 'failed' : waitsForReview(l) ? 'review' : 'finished')
       : 'working'
     return {
       lease: l.started.lease, unit: l.started.unit, kinds: l.started.kinds, url: l.started.url, reason: l.started.reason,
       spec: l.started.spec, handle: l.started.handle, runtime: l.started.runtime, started_at: l.startedAt,
-      status, status_since: l.unknownSince ?? idle ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null,
+      status, status_since: l.unknownSince ?? (status === 'finished' ? restingSince(l) : idle) ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null,
       question: waiting ? l.needsInput.at(-1)!.text : null,
       summary: waiting ? l.needsInput.at(-1)!.summary : null
     }

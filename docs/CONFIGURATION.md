@@ -65,8 +65,8 @@ These are the default skills:
 |---|---|---|
 | `maxRunning` | `3` | The most sessions at work at the same time. A session that waits for you does not count. |
 | `closeAfterIdleMin` | `30` | A finished session closes after this many minutes. An idle agent session in the work folder that no run owns closes after this many minutes with no output. |
-| `keepOpenKinds` | `["address-comments"]` | Sessions of these kinds stay open after they finish, so that you can read them. |
-| `releaseLockAfterMin` | `1440` | A session that waits for you, or a kept-open session, closes after this many minutes with no activity. `0` keeps it open. |
+| `keepOpenKinds` | `["address-comments"]` | Sessions of these kinds wait for your review after they finish. They stay with the dispatched agents until you mark them complete, or until you close the session. After you mark one complete, it closes after `closeAfterIdleMin`. |
+| `releaseLockAfterMin` | `1440` | A session that waits for you, or a session that waits for your review, closes after this many minutes with no activity. `0` keeps it open. |
 | `jobTimeoutMin` | `90` | A session that works longer sends one notification. |
 | `dailyLimits` | `{"fix-ci": 2, "address-comments": 9}` | The most sessions of a kind for one merge request in one UTC day. |
 | `blockedNotifyMin` | `30` | A step that waits this long for your own work on the branch sends one notification. |
@@ -120,7 +120,7 @@ To make a step ask you each time, set its start level to `propose`. To let a ste
 
 ### Outcome of a session
 
-Each session runs as a plain agent, so it reports no outcome. landing-crew reads the end of its terminal to tell a finished session from a session that waits for you.
+Each session runs as a plain agent, so it reports no outcome. landing-crew reads the end of its terminal to tell a finished session from a session that waits for you. The `claude -p` call reads the last message of the agent from the saved Claude session, and reads the terminal only when it finds no saved session. The tool output on the terminal above a finished report can look like an open problem to the model.
 
 | Key | Default | Meaning |
 |---|---|---|

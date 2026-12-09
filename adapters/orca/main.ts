@@ -174,14 +174,17 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       }
     }
   }
+  // The tool output on the screen above a finished report reads to the model as an open problem.
+  const input = lastSavedMessage(`terminal:${handle}`) ?? lines.join('\n')
+  const verdictKey = hash(handle + input)
   const cache = existsSync(OUTCOME_CACHE) ? (JSON.parse(readFileSync(OUTCOME_CACHE, 'utf8')) as Record<string, string>) : {}
-  let verdict = cache[key]
+  let verdict = cache[verdictKey]
   if (!verdict) {
     const r = await exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(o.outcome_prompt_file, 'utf8')],
-      { input: lines.join('\n'), timeoutMs: 120_000 })
+      { input, timeoutMs: 120_000 })
     // A failed call counts as a question, so a run never closes on a guess.
     verdict = r.code === 0 && r.stdout.trim() === 'DONE' ? 'DONE' : 'INPUT'
-    writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, verdict]])))
+    writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [verdictKey, verdict]])))
   }
   if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(lastWords(handle, screen)) }
   return asks(`idle:${key}`, lastWords(handle, screen), o)

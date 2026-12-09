@@ -15,6 +15,7 @@ This document explains how to run landing-crew, answer the agents, and fix probl
 | `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. The name that `status` prints, such as `app!12` or `PROJ-7`, is enough. |
 | `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. Use it after a verify run failed, or after you stopped one. |
 | `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
+| `landing-crew complete <session>` | Marks a session that waits for your review complete. It moves to "Completed", and closes after `closeAfterIdleMin`. |
 | `landing-crew close-finished` | Closes the finished sessions now. It waits for a running tick. |
 | `landing-crew tail <session> [lines]` | Prints the end of the transcript of one session. |
 | `landing-crew api <call> [json]` | Calls the Engine API, and prints its JSON answer. The panel uses this command. |
@@ -53,19 +54,20 @@ Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty
 
 The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
 
-Under the title, the panel shows how many agents and steps need you, how many agents are at work, and when the engine last checked the sessions. "Check now" runs `landing-crew tick --follow-only` at once, and the panel reloads when the tick ends. If no tick checked the sessions for more than 10 minutes, the panel shows "The status is out of date". Then make sure that the clock job runs.
+Under the title, the panel shows how many agents and steps need you, how many agents are at work, how many runs wait for your review, and when the engine last checked the sessions. "Check now" runs `landing-crew tick --follow-only` at once, and the panel reloads when the tick ends. If no tick checked the sessions for more than 10 minutes, the panel shows "The status is out of date". Then make sure that the clock job runs.
 
 The panel has two sections. Each row has buttons with an icon. Hold the pointer on a button to see its name.
 
-"Dispatched agents" shows a row for each open session that did not finish. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, and the other agents at work. A row has these parts:
+"Dispatched agents" shows a row for each open session that did not finish, and for each run that waits for your review. The agents that need you come first, then the failed runs, the agents in an unknown state, the runs that wait for your review, the long runs, and the other agents at work. A row has these parts:
 
-- A badge: "Needs you", "Failed", "State unknown", "Long run" (more than 90 minutes), or "Working".
+- A badge: "Needs you", "Failed", "State unknown", "Review", "Long run" (more than 90 minutes), or "Working". "Review" marks a finished run of a kind in `keepOpenKinds`, such as address-comments. It shows the time since the run finished, and it sends no "needs you" notification.
 - What the agent asks, if it needs you: one short line of what you must do, without links. If landing-crew has no short line, the row shows the first sentence of the question. You read the full question and answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.
+- "Mark complete", for a run in review. Press it after you followed up on the run. The run moves to "Completed".
 - "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
 
-"Completed" shows the runs that finished, with the badge "Completed" and the time since the run finished. The list is hidden when the panel opens. Press the expand button beside the heading to show it. The panel hides the section when no run finished. A finished run stays in it until landing-crew closes its session.
+"Completed" shows the runs that finished, with the badge "Completed" and the time since the run finished. For a run that you marked complete, the time counts from your mark. The list is hidden when the panel opens. Press the expand button beside the heading to show it. The panel hides the section when no run finished. A finished run stays in it until landing-crew closes its session.
 
 "State unknown" means that the last tick could not read the state of the session. `logs/landing-crew.log` gives the reason. Each landing-crew command uses the tool folders that `landing-crew install` saved, so that the Orca adapter finds `orca` and `claude`. If the reason says that a tool is missing, run `landing-crew install` again.
 

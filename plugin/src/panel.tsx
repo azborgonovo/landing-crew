@@ -55,6 +55,7 @@ async function change(id: string, send: () => Promise<{ ok: boolean; error?: str
 const answer = (card: DecisionCard, option: string) =>
   change(card.id, () => plugin.request('inbox.answer', { id: card.id, option }), 'the answer was refused')
 const stop = (run: Run) => change(run.lease, () => plugin.request('inbox.stop', { lease: run.lease }), 'the stop was refused')
+const complete = (run: Run) => change(run.lease, () => plugin.request('inbox.complete', { lease: run.lease }), 'the completion was refused')
 const follow = () => change('follow', () => plugin.request('inbox.follow', undefined), 'the check was refused')
 const resume = (unit: Unit) => change(unit.id, () => plugin.request('inbox.resume', { unit: unit.id }), 'the resume was refused')
 
@@ -117,12 +118,14 @@ const look = (r: Run): Look =>
   r.status === 'needs_input' ? { label: 'Needs you', tone: 'danger', icon: 'bell', rank: 0 }
     : r.status === 'failed' ? { label: 'Failed', tone: 'danger', icon: 'error', rank: 1 }
     : r.status === 'unknown' ? { label: 'State unknown', tone: 'warning', icon: 'warning', rank: 2 }
-    : isLong(r) ? { label: 'Long run', tone: 'warning', icon: 'activity', rank: 3 }
-    : r.status === 'working' ? { label: 'Working', tone: 'neutral', icon: 'agent', rank: 4 }
-    : { label: 'Completed', tone: 'success', icon: 'check', rank: 5 }
+    : r.status === 'review' ? { label: 'Review', tone: 'warning', icon: 'flag', rank: 3 }
+    : isLong(r) ? { label: 'Long run', tone: 'warning', icon: 'activity', rank: 4 }
+    : r.status === 'working' ? { label: 'Working', tone: 'neutral', icon: 'agent', rank: 5 }
+    : { label: 'Completed', tone: 'success', icon: 'check', rank: 6 }
 
 const needsYou = (r: Run): boolean => look(r).rank <= 2
 const isFinished = (r: Run): boolean => r.status === 'finished'
+const inReview = (r: Run): boolean => r.status === 'review'
 
 function RunItem({ run }: { run: Run }) {
   const l = look(run)
@@ -133,7 +136,7 @@ function RunItem({ run }: { run: Run }) {
         <Row gap="xs" align="center" justify="between">
           <Row gap="xs" align="center">
             <Badge tone={l.tone}>{l.label}</Badge>
-            <Text size="xs" muted><RelativeTime at={Date.parse(isFinished(run) ? run.status_since : run.started_at)} format="short" /></Text>
+            <Text size="xs" muted><RelativeTime at={Date.parse(isFinished(run) || inReview(run) ? run.status_since : run.started_at)} format="short" /></Text>
           </Row>
           {confirming ? null : (
             <Row gap="none" align="center">
@@ -141,6 +144,9 @@ function RunItem({ run }: { run: Run }) {
                 <IconButton key={`session-${run.lease}`} icon="terminal" label="Open session" variant="ghost" size="sm" onPress={() => openSession(run.handle)} />
               ) : null}
               <Links id={run.lease} mr={run.url} item={run.item_url} />
+              {inReview(run) ? (
+                <IconButton key={`complete-${run.lease}`} icon="check" label="Mark complete" variant="ghost" size="sm" disabled={read(busy) !== null} onPress={() => complete(run)} />
+              ) : null}
               <IconButton key={`stop-${run.lease}`} icon="stop" label="Stop agent" variant="ghost" size="sm" onPress={() => set(confirmStop, run.lease)} />
             </Row>
           )}
@@ -224,12 +230,14 @@ function StuckItem({ unit }: { unit: Unit }) {
 
 function Summary({ runs, waiting, checked }: { runs: Run[]; waiting: number; checked: number | null }) {
   const attention = runs.filter(needsYou).length + waiting
-  const working = runs.filter((r) => !needsYou(r)).length
+  const review = runs.filter(inReview).length
+  const working = runs.filter((r) => !needsYou(r) && !inReview(r)).length
   return (
     <Row gap="xs" align="center" wrap>
       {attention ? <Badge tone="danger">{`${attention} need${attention === 1 ? 's' : ''} you`}</Badge> : null}
       <Text size="xs" muted>
         {`${working} at work`}
+        {review ? ` · ${review} to review` : null}
         {checked ? <> · sessions checked <RelativeTime at={checked} format="short" /></> : null}
       </Text>
     </Row>

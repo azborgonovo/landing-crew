@@ -165,7 +165,7 @@ Dispatch does not start a run in these conditions:
 - Another run started in the same repository in this tick.
 - The runtime adapter answered in an unknown shape. Fix the adapter, then run `landing-crew repair-runtime`.
 
-For each open run, Dispatch asks the runtime for its state on each tick. A finished run closes after `closeAfterIdleMin`, and its transcript goes to `logs/transcripts/`. A failed run, and a run of a kind in `keepOpenKinds`, stays open for you to read. A run that waits for you closes after `releaseLockAfterMin`. A run that the runtime lost closes at once, because nobody can answer it.
+For each open run, Dispatch asks the runtime for its state on each tick. A finished run closes after `closeAfterIdleMin`, and its transcript goes to `logs/transcripts/`. A failed run stays open for you to read. A finished run of a kind in `keepOpenKinds` gets the status `review`: it stays open until you mark it complete with the `complete` call. Then it closes `closeAfterIdleMin` after you marked it. A failed run, a run in review, and a run that waits for you close after `releaseLockAfterMin` without activity. A run that the runtime lost closes at once, because nobody can answer it. If you close a session yourself, Dispatch releases its lease on the next tick. It sends a notification only when the session closed while it was at work.
 
 After it follows the open runs, Dispatch asks the runtime to close each idle agent session in the work folder that no open run owns. For example, Orca can resume a closed session on its own. Such a session closes after `closeAfterIdleMin` minutes with no output, and its transcript goes to `logs/transcripts/untracked-*.txt`. Do not start your own sessions in the work folder, because the sweep closes them too.
 

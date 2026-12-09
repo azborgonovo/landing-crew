@@ -124,7 +124,7 @@ A run state has these fields:
 
 The Orca adapter also does these things:
 
-- It starts each run as a plain Claude terminal with `orca agent launch`. A finished run and a run that waits for you look the same in a terminal, so it reads the end of the terminal with `outcome_pattern`, or asks `outcome_model` with `outcome_prompt_file`.
+- It starts each run as a plain Claude terminal with `orca agent launch`. A finished run and a run that waits for you look the same in a terminal, so it reads the end of the terminal with `outcome_pattern`, or asks `outcome_model` with `outcome_prompt_file`. The model reads the last message of the agent from the saved Claude session, or the end of the terminal if it finds no saved session.
 - A handle `worker:<dispatch id>` is an Orca orchestration worker that an earlier version started. The adapter polls, stops, and reads it until it closes, and it starts no new worker.
 - A terminal whose tab you closed still runs, so the adapter follows it like any other terminal. It never reports `lost`.
 - If a close with `--tab` leaves the terminal open, it closes the terminal without `--tab`.
@@ -173,5 +173,6 @@ The panel and the CLI call the Engine API through `landing-crew api <call> [json
 | `pause`, `resume` | `unit` | `event` |
 | `retry` | `unit`, a unit at `DEPLOYED` or `VERIFYING` | `event` |
 | `stop` | `lease` | `event` |
+| `complete` | `lease`, a run with the status `review` | `event` |
 | `allow` | `call`, the 16 hexadecimal characters of a `guard-call` | `event` |
 | `repair_runtime` | none | `event` |

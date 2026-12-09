@@ -265,3 +265,23 @@ test('a gist is at most 120 characters', () => {
   assert.equal(gist(`${'word '.repeat(40)}end.`).length, 120)
   assert.equal(gist('Push the fix? Tests pass.'), 'Push the fix?')
 })
+
+test('a run that waits for your review stays with the dispatched agents, and Mark complete completes it', async () => {
+  const review = { ...status.runs[0], lease: 'l9', unit: 'u9', kinds: ['address-comments'], url: mr(9), status: 'review', outcome: 'succeeded', status_since: new Date(Date.now() - 5 * 60_000).toISOString() }
+  const completes: unknown[] = []
+  const view = await mount(panel, { host: host({ 'inbox.status': () => ({ ...status, runs: [...status.runs, review] }), 'inbox.complete': (input) => (completes.push(input), { ok: true }) }) })
+  assert.ok(view.find({ text: 'Dispatched agents (4)' }))
+  assert.ok(view.find({ type: 'Badge', text: 'Review' }))
+  assert.equal(view.find({ text: /^Completed \(/ }), null)
+  assert.ok(view.find({ text: /1 to review/ }))
+  await view.press({ testId: 'complete-l9' })
+  assert.deepEqual(completes, [{ lease: 'l9' }])
+  await view.unmount()
+})
+
+test('only a run that waits for your review offers Mark complete', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.equal(view.find({ testId: 'complete-l1' }), null)
+  assert.equal(view.find({ testId: 'complete-l2' }), null)
+  await view.unmount()
+})

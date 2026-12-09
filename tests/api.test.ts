@@ -6,7 +6,7 @@ import { defaults } from '../src/config/index.ts'
 import { checkCard, checkUnitView, envelope, stableId, type Envelope, type Intent } from '../src/core/index.ts'
 import { Store } from '../src/store/index.ts'
 import { registerProjections } from '../src/wiring/index.ts'
-import { at, change, policy, recv, runStarted, tempDir } from './helpers.ts'
+import { at, change, policy, recv, runFinished, runStarted, tempDir } from './helpers.ts'
 
 const c = change()
 
@@ -83,6 +83,15 @@ describe('Engine API behavior tests', () => {
     assert.equal((await callApi(store, 'stop', { lease: 'l1' })).ok, true)
     assert.equal((await callApi(store, 'stop', { lease: 'l9' })).ok, false)
     assert.equal((await callApi(store, 'pause', { unit: 'unit:none' })).ok, false)
+  })
+
+  test('complete marks a run that waits for your review, and refuses any other run', async () => {
+    const store = await storeWith([recv('change.opened', { change: c }), runStarted('l1', c.ref, ['address-comments'], []), runFinished('l1', 'succeeded', '', at(1), true), runStarted('l2', 'unit:other', ['rebase'], [])])
+    assert.deepEqual(await callApi(store, 'complete', { lease: 'l1' }), { ok: true, event: 'run.completed' })
+    assert.equal(store.projection<{ lease: string; status: string }[]>('runs').find((r) => r.lease === 'l1')!.status, 'finished')
+    assert.match((await callApi(store, 'complete', { lease: 'l1' }) as { error: string }).error, /does not wait for your review/)
+    assert.match((await callApi(store, 'complete', { lease: 'l2' }) as { error: string }).error, /its status is working/)
+    assert.match((await callApi(store, 'complete', { lease: 'l9' }) as { error: string }).error, /no open run/)
   })
 
   test('allow records one guard call, and refuses text that is not a call hash', async () => {

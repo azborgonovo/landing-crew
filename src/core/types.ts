@@ -105,7 +105,8 @@ export interface RunView {
   handle: string
   runtime: string
   started_at: Instant
-  status: 'working' | 'needs_input' | 'finished' | 'failed' | 'unknown'
+  /** review: the run finished, and it waits for you to review it and mark it complete. */
+  status: 'working' | 'needs_input' | 'review' | 'finished' | 'failed' | 'unknown'
   status_since: Instant
   outcome: string | null
   /** What the run asks you, while its status is needs_input. */
@@ -146,6 +147,8 @@ export interface RunFinished {
   lease: string
   outcome: 'succeeded' | 'failed'
   evidence: string
+  /** True when the run is of a kind that waits for you to review it and mark it complete. */
+  review?: boolean
 }
 
 export interface RunNeedsInput {

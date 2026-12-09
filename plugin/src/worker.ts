@@ -179,6 +179,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
   })
 
+  orca.panels.handle('inbox.complete', async ({ lease }) => {
+    await ready
+    const answer = await run(['api', 'complete', JSON.stringify({ lease })])
+    return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
+  })
+
   orca.panels.handle('inbox.follow', async () => {
     await ready
     const problem = folderProblem()

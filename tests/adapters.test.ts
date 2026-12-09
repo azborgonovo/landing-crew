@@ -10,7 +10,7 @@ import { tempDir } from './helpers.ts'
 const FAKE = fileURLToPath(new URL('./fixtures/fake-cli.mjs', import.meta.url))
 const adapter = (name: string) => fileURLToPath(new URL(`../adapters/${name}/main.ts`, import.meta.url))
 
-interface Route { match: string; code?: number; stdout?: unknown; stderr?: string; after?: number }
+interface Route { match: string; code?: number; stdout?: unknown; stderr?: string; after?: number; input?: string }
 
 async function call(name: string, bin: string, routes: Route[], request: unknown, dir = tempDir()) {
   writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes))
@@ -242,6 +242,18 @@ describe('AgentRuntime adapter contract tests', () => {
     const lines = ['⏺ I need these from you:', '  │ 1 │ Check the │', ...footer]
     const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(lines), ask('INPUT')], { ...pollBare, handle: 'terminal:t1' }, dir)
     assert.equal((answer!.question as { text: string }).text, 'I need these from you: 1. Check the flag.')
+  })
+
+  test('the outcome model reads the last saved message, and not the tool output on the screen', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'terminal:t1', '/address-pr-comments https://x')
+    const file = savedSession(dir, 'own', '/address-pr-comments https://x')
+    const report = 'I fixed the one open thread and pushed 1 commit.\n\nNext steps: comment again to ask the bot for a review.'
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\n${JSON.stringify({ type: 'assistant', isSidechain: false, message: { content: [{ type: 'text', text: report }] } })}\n`)
+    const lines = ['⏺ Bash(Run the self-check)', '  ⎿  FAIL expected ask, got None', '⏺ I fixed the one open thread and pushed 1 commit.', '  Next steps: comment again to ask the bot for a review.', ...footer]
+    const routes = [terminal({}), idle, screen(lines), { match: '^-p', input: '^I fixed the one open thread', stdout: 'DONE' }, ask('INPUT')]
+    const { answer } = await call('orca', 'orca,claude', routes, { ...pollBare, handle: 'terminal:t1' }, dir)
+    assert.equal(answer!.state, 'done')
   })
 
   const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }

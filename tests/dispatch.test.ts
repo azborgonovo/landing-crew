@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type Verdict } from '../src/core/index.ts'
 import { dispatch, readLeases, runViews, type DispatchConfig } from '../src/dispatch/index.ts'
-import { at, change, dispatchConfig, FakeRuntime, recv, runFinished, runStarted } from './helpers.ts'
+import { at, change, dispatchConfig, FakeRuntime, recv, runCompleted, runFinished, runStarted } from './helpers.ts'
 
 const c = change()
 
@@ -121,7 +121,7 @@ describe('Dispatch contract tests', () => {
     const base = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
     const cases: [Parameters<FakeRuntime['polls']['set']>[1], string[]][] = [
       [{ state: 'working' }, []],
-      [{ state: 'stopped' }, ['run.stopped', 'lease.released']],
+      [{ state: 'stopped' }, ['run.stopped', 'lease.released', 'notice.requested']],
       [{ state: 'unknown' }, ['run.unknown']],
       [{ state: 'done', outcome: 'failed', evidence: 'tests fail' }, ['run.finished', 'notice.requested']],
       [{ state: 'needs_input', question: { id: 'q1', text: 'Push?' } }, ['run.needs_input', 'notice.requested']]
@@ -131,6 +131,69 @@ describe('Dispatch contract tests', () => {
       runtime.polls.set('h-l1', poll)
       assert.deepEqual((await run({ events: base, runtime })).types, types, poll.state)
     }
+  })
+
+  test('a session closed after it finished or while it waited for you releases its lease without a notice', async () => {
+    const started = runStarted('l1', c.ref, ['address-comments'], [], { url: c.url })
+    const asked = envelope('run.needs_input', at(1), ['lease:l1'], { lease: 'l1', unit: c.ref, url: c.url, question_id: 'q1', text: 'Push?' })
+    const cases: [Envelope[], string][] = [
+      [[started, runFinished('l1', 'succeeded', '', at(1))], 'after it finished'],
+      [[started, asked], 'while it waited for you']
+    ]
+    for (const [events, when] of cases) {
+      const runtime = new FakeRuntime()
+      runtime.polls.set('h-l1', { state: 'stopped' })
+      const r = await run({ events, runtime })
+      assert.deepEqual(r.types, ['run.stopped', 'lease.released'], when)
+      assert.equal((r.out[1]!.payload as { reason: string }).reason, `the session was closed ${when}`)
+      assert.match(r.logs[0]!, new RegExp(`was closed ${when}$`))
+    }
+  })
+
+  test('a finished run of a keep-open kind waits for your review, and asks once', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded', evidence: 'pushed' })
+    const r = await run({ events: [runStarted('l1', c.ref, ['address-comments'], [], { url: c.url })], runtime })
+    assert.deepEqual(r.types, ['run.finished', 'notice.requested'])
+    assert.equal((r.out[0]!.payload as { review?: boolean }).review, true)
+    assert.match(JSON.stringify(r.out[1]!.payload), /waits for your review/)
+    assert.equal(runViews([runStarted('l1', c.ref, ['address-comments'], []), ...r.out])[0]!.status, 'review')
+  })
+
+  test('a run of another kind finishes with no review', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    const r = await run({ events: [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })], runtime })
+    assert.equal((r.out[0]!.payload as { review?: boolean }).review, undefined)
+  })
+
+  test('a run that waits for your review stays open until releaseLockAfterMin', async () => {
+    const events = [runStarted('l1', c.ref, ['address-comments'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1), true)]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    assert.deepEqual((await run({ events, now: at(60), runtime })).types, [])
+    assert.deepEqual((await run({ events, now: at(1441), runtime })).types, ['lease.released', 'notice.requested'])
+  })
+
+  test('a run you mark complete moves to Completed, and closes closeAfterIdleMin after you mark it', async () => {
+    const events = [runStarted('l1', c.ref, ['address-comments'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1), true), runCompleted('l1', at(120))]
+    const view = runViews(events)[0]!
+    assert.equal(view.status, 'finished')
+    assert.equal(view.status_since, at(120))
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    assert.deepEqual((await run({ events, now: at(140), runtime })).types, [])
+    const late = await run({ events, now: at(151), runtime })
+    assert.deepEqual(late.types, ['lease.released'])
+    assert.equal((late.out[0]!.payload as { reason: string }).reason, 'finished')
+  })
+
+  test('a session that closes while it is at work tells you', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'stopped' })
+    const r = await run({ events: [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })], runtime })
+    assert.deepEqual(r.types, ['run.stopped', 'lease.released', 'notice.requested'])
+    assert.match(JSON.stringify(r.out[2]!.payload), /it closed while it was at work/)
   })
 
   test('a question waits in the session: the run view shows it, and one notice tells you', async () => {
