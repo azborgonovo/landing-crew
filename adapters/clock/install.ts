@@ -23,7 +23,7 @@ const which = (tool: string): string | null => {
 const on = (kind: string) => config.enabledKinds.includes(kind)
 const required = ['git', 'glab']
 if (config.adapters.runtime?.includes('orca')) required.push('orca')
-if (config.bareCommandKinds.some(on) && !config.outcome.pattern) required.push('claude')
+if (config.adapters.runtime && !config.outcome.pattern) required.push('claude')
 if (on('triage') && config.tracker.triageQuery) required.push('twg')
 
 const missing = required.filter((t) => !which(t))

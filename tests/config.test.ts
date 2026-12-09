@@ -27,6 +27,15 @@ describe('Configuration unit tests', () => {
     assert.deepEqual(loadConfig(dir).codeHost.prodEnvironments, ['live'])
   })
 
+  test('every enabled kind needs the outcome prompt when no outcome pattern is set', () => {
+    const config = loadConfig(tempDir())
+    const promptErrors = (over: Partial<typeof config>) =>
+      configErrors({ ...config, ...over, outcome: { ...config.outcome, promptFile: 'no-such-prompt.txt', ...over.outcome } }).filter((e) => e.includes('outcome.promptFile'))
+    assert.deepEqual(promptErrors({ enabledKinds: ['rebase'] }), ['outcome.promptFile no-such-prompt.txt cannot be read'])
+    assert.deepEqual(promptErrors({ enabledKinds: ['rebase'], outcome: { ...config.outcome, pattern: 'RESULT: (\\w+)', promptFile: 'no-such-prompt.txt' } }), [])
+    assert.deepEqual(promptErrors({ adapters: { ...config.adapters, runtime: '' } }), [])
+  })
+
   test('the default summary prompt can be read', () => {
     assert.deepEqual(configErrors(loadConfig(tempDir())).filter((e) => e.includes('summaryPromptFile')), [])
   })

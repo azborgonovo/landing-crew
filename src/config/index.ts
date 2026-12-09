@@ -82,7 +82,8 @@ export function configErrors(config: Config): string[] {
       errors.push(`autonomy.actionRules has a bad expression: ${rule.reason}`)
     }
   }
-  const usesModel = config.outcome.pattern === '' && config.bareCommandKinds.some((k) => config.enabledKinds.includes(k))
+  // The runtime reads the end of every run, of any kind, with the model when no pattern is set.
+  const usesModel = config.outcome.pattern === '' && !!config.adapters.runtime
   if (usesModel && !existsSync(codePath(config.outcome.promptFile))) {
     errors.push(`outcome.promptFile ${config.outcome.promptFile} cannot be read`)
   }

@@ -11,14 +11,14 @@ This document gives the requirements of landing-crew and every configuration key
 | Code host | GitLab, through `glab`. | Yes. Write an adapter for the CodeHost port. |
 | Tracker | Jira, through `twg`. Only the triage step uses it. | Yes. Write an adapter for the Tracker port, or turn triage off. |
 | Agent runtime | Orca, through `orca`. | Yes. Write an adapter for the AgentRuntime port. |
-| Agent | Claude Code. A `claude -p` call tells a finished review from a review that waits for you. | Partly. Set `outcome.pattern` to stop the `claude -p` call. |
+| Agent | Claude Code. A `claude -p` call tells a finished run from a run that waits for you. | Partly. Set `outcome.pattern` to stop the `claude -p` call. |
 | Skills | The defaults name skills from [ai-skills](https://github.com/azborgonovo/ai-skills). | Yes. Set the `skills` keys. |
 
 You need these tools on the `PATH`:
 
 - `node`, `git`, and `glab`. `glab` must be logged in.
 - `orca`, with the Orca app open.
-- `claude`, for the review step. With `outcome.pattern` set, you do not need it.
+- `claude`, to tell a finished run from a run that waits for you. With `outcome.pattern` set, you do not need it.
 - `twg`, for the triage step only. `twg` must be logged in.
 
 `landing-crew install` saves the folder of each tool in `state/meta/tool-path.json`. Each landing-crew command puts these folders on its `PATH`. So a command that the Orca plugin starts finds the same tools as the clock job. After you move a tool, run `landing-crew install` again.
