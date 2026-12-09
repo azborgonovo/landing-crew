@@ -48,7 +48,7 @@ You need macOS, Node 24 or newer, and the tools in [Configuration](docs/CONFIGUR
    - Else, copy `landing-crew.local.example.json` to `landing-crew.local.json`, and set your values.
 4. Run `bin/landing-crew install --check`. Fix each problem that it shows.
 5. Run `bin/landing-crew install` to load the clock job.
-6. Load the Orca plugin, as [Operations](docs/OPERATIONS.md#load-the-orca-plugin) describes.
+6. Load the Orca plugin, and set its "landing-crew folder" to your clone, as [Operations](docs/OPERATIONS.md#load-the-orca-plugin) describes.
 
 The first tick records the current signals as the baseline, and it starts no session. From the second tick, each new signal can start a session.
 

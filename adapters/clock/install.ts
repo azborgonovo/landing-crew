@@ -129,3 +129,13 @@ if (spawnSync('launchctl', ['print', `${domain}/${LABEL}`], { stdio: 'ignore' })
 const loaded = spawnSync('launchctl', ['bootstrap', domain, file], { stdio: 'inherit' })
 if (loaded.status !== 0) process.exit(loaded.status ?? 1)
 process.stdout.write(`Loaded ${LABEL} from ${file}. The log is ${logFile}.\n`)
+// Each path goes on its own line, so a copy takes no sentence punctuation with it.
+process.stdout.write(`
+Next, load the Orca plugin yourself, as docs/OPERATIONS.md describes:
+
+  orca plugin install ${join(CODE_DIR, 'plugin')}
+
+Then set "landing-crew folder" in the plugin configuration in Orca to this path:
+
+  ${CODE_DIR}
+`)

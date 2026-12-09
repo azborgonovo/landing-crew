@@ -43,11 +43,13 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 
 1. Run `orca plugin install ~/code/landing-crew/plugin`. Orca shows what the plugin gets, and the command to run with `--approve <fingerprint>`.
 2. Read the list, then run that command.
-3. In the plugin configuration in Orca, set "landing-crew folder" to your clone, for example `~/code/landing-crew`.
+3. In the plugin configuration in Orca, set "landing-crew folder" to the full path of your clone, for example `~/code/landing-crew`. `landing-crew install` prints this path on its own line. Copy the path only, with no period at the end.
 4. If you use `LANDING_CREW_DATA`, set "Data folder" to the same folder.
 5. If Orca does not find Node 24 on its `PATH`, set "Node command" to the full path of `node`.
 
-Open the panel from the right sidebar of Orca.
+Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
+
+Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
 
 The guard tests the tool calls of agents in the automations worktree only. If the clock job stops, the rules snapshot gets old after 15 minutes. The guard then denies every call in that worktree, until a tick runs again.
 
@@ -55,22 +57,39 @@ The guard tests the tool calls of agents in the automations worktree only. If th
 
 Do these steps in this order, so that the two tools never run at the same time:
 
-1. Stop the agent-dispatcher job:
+1. Stop the agent-dispatcher job, and disable it so that it does not start again when you log in:
 
    ```sh
    launchctl bootout gui/$(id -u)/local.automations
+   launchctl disable gui/$(id -u)/local.automations
    ```
 
 2. Wait for its open sessions to finish, or close them in Orca.
 3. In the landing-crew clone, run `npm ci`.
-4. Run `bin/landing-crew import-dispatcher ~/code/agent-dispatcher`. Read the `landing-crew.local.json` that it writes.
+4. Run `bin/landing-crew import-dispatcher ~/code/agent-dispatcher`. Read the `landing-crew.local.json` that it writes. If the file exists, the command stops and changes nothing. Compare the file with the agent-dispatcher configuration yourself, or move the file away and run the command again.
 5. Run `bin/landing-crew install --check`, and fix each problem.
 6. Run `bin/landing-crew install`.
 7. Load the Orca plugin, as [Load the Orca plugin](#load-the-orca-plugin) describes.
 
 landing-crew does not read the state of agent-dispatcher. Its first tick records the open merge requests, failed pipelines, and comments as the baseline, and it starts no session. So no event that agent-dispatcher handled starts again.
 
-To go back to agent-dispatcher, stop the landing-crew job, then run `./install.sh` in the agent-dispatcher clone.
+To go back to agent-dispatcher, do these steps:
+
+1. Stop the landing-crew job:
+
+   ```sh
+   launchctl bootout gui/$(id -u)/local.landing-crew
+   ```
+
+2. Enable the agent-dispatcher job again:
+
+   ```sh
+   launchctl enable gui/$(id -u)/local.automations
+   ```
+
+3. Run `./install.sh` in the agent-dispatcher clone.
+
+The guard of the plugin denies every call in the automations worktree 15 minutes after the landing-crew job stops. So disable the plugin too, with `orca plugin disable local.landing-crew`.
 
 ## Answer a decision
 
@@ -98,6 +117,7 @@ A card with no answer takes its default after `decisionExpiryMin`. For a step, t
 | The log says "Skipped the tick: another tick or command holds the engine lock". | A tick or command was still running. | Nothing. The next tick runs. A lock from a dead process is removed. |
 | The log says "Skipped the codeHost adapter for this tick". | GitLab did not answer, or `glab` is not logged in. | Run `glab auth status`. The cursor stays, so no signal is lost. |
 | `status` says "Sessions do not start". | The runtime adapter answered in an unknown shape. | Read `logs/landing-crew.log`, fix the adapter or update Orca, then run `landing-crew repair-runtime`. |
+| The panel says "landing-crew folder" is empty, or that a path does not exist. | Orca runs a copy of the plugin, and the setting does not point to your clone. | Set "landing-crew folder" in the plugin configuration to the full path of your clone, with no period at the end. |
 | An agent in the automations worktree gets "the guard snapshot is older than its ttl". | The clock job does not run. | Run `launchctl print gui/$(id -u)/local.landing-crew`, or `landing-crew install` again. |
 | A tick stops with "Stopped: ... in the configuration". | The configuration has an error. | Run `landing-crew install --check`, and fix `landing-crew.local.json`. |
 | A unit stays at `MERGED` with the mark `no production deploy`. | The project has no deploy to `codeHost.prodEnvironment`. | Set the right environment, or ignore the unit. |
