@@ -46,10 +46,13 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 3. In the plugin configuration in Orca, set "landing-crew folder" to the full path of your clone, for example `~/code/landing-crew`. `landing-crew install` prints this path on its own line. Copy the path only, with no period at the end.
 4. If you use `LANDING_CREW_DATA`, set "Data folder" to the same folder.
 5. If Orca does not find Node 24 on its `PATH`, set "Node command" to the full path of `node`.
+6. If Orca does not find `orca` on its `PATH`, set "Orca command" to the full path of `orca`.
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
-If you press a stuck unit, a running agent, or the "Open" link of a decision, its merge request opens in your browser. Orca asks you to allow the GitLab host on the first press.
+If you press a running agent, Orca shows the terminal of its session. If the run has no session handle, its merge request opens instead.
+
+If a running session asks the question of a decision, the decision shows an "Open session" link to that terminal. The "Open" link of a decision, and a press on a stuck unit, open the merge request in your browser. Orca asks you to allow the GitLab host on the first press.
 
 Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
 

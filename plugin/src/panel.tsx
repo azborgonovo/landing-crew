@@ -48,6 +48,15 @@ async function openLink(url: string): Promise<void> {
   }
 }
 
+async function openSession(handle: string): Promise<void> {
+  try {
+    const result = await plugin.request('inbox.focus', { handle })
+    if (!result.ok) set(error, result.error ?? 'Orca did not show the session')
+  } catch (err) {
+    set(error, (err as Error).message)
+  }
+}
+
 export function setup(_ctx: PanelContext): void {
   void refresh()
 }
@@ -57,14 +66,17 @@ const target = (url: string | null, fallback: string): string => {
   return mr ? `${mr[1]}!${mr[2]}` : (url?.split('/').pop() ?? fallback)
 }
 
-function Decision({ card }: { card: DecisionCard }) {
+function Decision({ card, session }: { card: DecisionCard; session: string | null }) {
   return (
     <Card title={card.question}>
       <Stack gap="xs">
         <Text size="xs" muted>
           Default {card.default}, taken <RelativeTime at={Date.parse(card.expires_at)} />. If wrong: {card.cost_if_wrong}
         </Text>
-        {card.url ? <Link onPress={() => openLink(card.url!)}>{`Open ${target(card.url, card.id)}`}</Link> : null}
+        <Row gap="sm" wrap>
+          {session ? <Link onPress={() => openSession(session)}>Open session</Link> : null}
+          {card.url ? <Link onPress={() => openLink(card.url!)}>{`Open ${target(card.url, card.id)}`}</Link> : null}
+        </Row>
         {card.diff_excerpt ? <CodeView code={card.diff_excerpt} language="diff" /> : null}
         <Row gap="xs" wrap>
           {card.options.map((option) => (
@@ -94,6 +106,7 @@ export default function Panel() {
   const cards = s?.decisions ?? []
   const stuck = (s?.units ?? []).filter((u: Unit) => u.stuck_since || u.state === 'REGRESSED' || u.paused)
   const runs = s?.runs ?? []
+  const sessionOf = (card: DecisionCard) => runs.find((r: Run) => r.lease === card.lease)?.handle || null
   return (
     <Stack gap="md">
       <Row justify="between">
@@ -105,7 +118,7 @@ export default function Panel() {
         <Callout tone="warning" title="Sessions do not start">{s.health.runtime_broken}</Callout>
       ) : null}
       <Heading level={3}>{`Decisions (${cards.length})`}</Heading>
-      {cards.length ? <Stack gap="sm">{cards.map((card: DecisionCard) => <Decision card={card} />)}</Stack>
+      {cards.length ? <Stack gap="sm">{cards.map((card: DecisionCard) => <Decision card={card} session={card.lease ? sessionOf(card) : null} />)}</Stack>
         : <EmptyState title="No decisions to make" icon="check" />}
       <Heading level={3}>{`Stuck units (${stuck.length})`}</Heading>
       {stuck.length ? (
@@ -128,7 +141,7 @@ export default function Panel() {
               title={target(r.url, r.unit)}
               description={`${r.kinds.join(' + ')} · ${r.status}${warning(r) ? ` · ${warning(r)}` : ''}`}
               icon="agent"
-              onPress={r.url ? () => openLink(r.url!) : undefined}
+              onPress={r.handle ? () => openSession(r.handle) : r.url ? () => openLink(r.url!) : undefined}
             />
           ))}
         </List>

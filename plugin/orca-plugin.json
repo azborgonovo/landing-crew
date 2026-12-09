@@ -47,6 +47,13 @@
         "description": "The Node 24 or newer that runs the landing-crew command.",
         "type": "string",
         "default": "node"
+      },
+      {
+        "key": "orca",
+        "title": "Orca command",
+        "description": "The orca command that shows the terminal of a session. Use the full path if Orca does not find orca on its PATH.",
+        "type": "string",
+        "default": "orca"
       }
     ]
   },

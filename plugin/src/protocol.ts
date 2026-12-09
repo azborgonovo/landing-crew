@@ -10,6 +10,8 @@ export interface Card {
   cost_if_wrong: string
   diff_excerpt: string
   url: string | null
+  /** The run that asks the question. Only a card that a running session asks has one. */
+  lease?: string
 }
 
 export interface Unit {
@@ -27,6 +29,7 @@ export interface Run {
   unit: string
   kinds: string[]
   url: string | null
+  handle: string
   status: string
   started_at: string
   reason: string
@@ -47,5 +50,7 @@ declare module 'orca' {
     'inbox.status': { output: Status }
     /** Answers one decision card through `landing-crew api answer`. */
     'inbox.answer': { input: { id: string; option: string }; output: { ok: boolean; error?: string } }
+    /** Brings the Orca terminal of a run to the front. */
+    'inbox.focus': { input: { handle: string }; output: { ok: boolean; error?: string } }
   }
 }

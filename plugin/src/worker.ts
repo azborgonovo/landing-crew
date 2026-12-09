@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { decide, readSnapshot } from './guard.ts'
 import type { Status } from './protocol.ts'
+import { focusSession } from './session.ts'
 
 const CLONE = fileURLToPath(new URL('../../', import.meta.url))
-const settings = { clone: '', dataDir: '', node: 'node' }
+const settings = { clone: '', dataDir: '', node: 'node', orca: 'orca' }
 let knownScope: string[] | null = null
 
 const expandHome = (path: string) => path.trim().replace(/^~(?=$|\/)/, homedir())
@@ -47,6 +48,23 @@ async function loadSettings(orca: OrcaWorkerApi): Promise<void> {
   settings.clone = typeof all.clone === 'string' ? all.clone : ''
   settings.dataDir = typeof all.dataDir === 'string' ? all.dataDir : ''
   settings.node = typeof all.node === 'string' && all.node ? all.node : 'node'
+  settings.orca = typeof all.orca === 'string' && all.orca ? expandHome(all.orca) : 'orca'
+}
+
+function orcaCommand(args: string[]): Promise<{ ok?: boolean; result?: unknown; error?: unknown }> {
+  return new Promise((resolve) => {
+    execFile(settings.orca, [...args, '--json'], { timeout: 30_000 }, (err, stdout) => {
+      try {
+        resolve(JSON.parse(stdout) as { ok?: boolean })
+      } catch {
+        const missing = (err as { code?: string } | null)?.code === 'ENOENT'
+        resolve({
+          ok: false,
+          error: { message: missing ? `${settings.orca} does not exist. Set "Orca command" in the settings of the Landing crew plugin.` : (err?.message ?? 'orca gave no JSON answer') }
+        })
+      }
+    })
+  })
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -77,5 +95,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       }).unref()
     }
     return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
+  })
+
+  orca.panels.handle('inbox.focus', async ({ handle }) => {
+    await ready
+    return focusSession(handle, orcaCommand)
   })
 }
