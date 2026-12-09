@@ -37,7 +37,7 @@ export const defaults = {
   /** A session that works longer than this sends one notification. */
   jobTimeoutMin: 90,
   /** The most sessions of a kind for one MR in one UTC day. */
-  dailyLimits: { 'fix-ci': 2, 'address-comments': 3 } as Record<string, number>,
+  dailyLimits: { 'fix-ci': 2, 'address-comments': 9 } as Record<string, number>,
   /** An MR that waits this long for your own work on its branch sends one notification. */
   blockedNotifyMin: 30,
   /** A decision card with no answer takes its default after this long. */

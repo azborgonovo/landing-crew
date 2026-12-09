@@ -66,7 +66,7 @@ These are the default skills:
 | `keepOpenKinds` | `["address-comments"]` | Sessions of these kinds stay open after they finish, so that you can read them. |
 | `releaseLockAfterMin` | `1440` | A session that waits for you, or a kept-open session, closes after this many minutes with no activity. `0` keeps it open. |
 | `jobTimeoutMin` | `90` | A session that works longer sends one notification. |
-| `dailyLimits` | `{"fix-ci": 2, "address-comments": 3}` | The most sessions of a kind for one merge request in one UTC day. |
+| `dailyLimits` | `{"fix-ci": 2, "address-comments": 9}` | The most sessions of a kind for one merge request in one UTC day. |
 | `blockedNotifyMin` | `30` | A step that waits this long for your own work on the branch sends one notification. |
 | `decisionExpiryMin` | `1440` | A decision card with no answer takes its default after this many minutes. |
 | `automationsWorktree` | `~/code/gitlab.automations` | The Orca worktree where sessions start. The guard tests the calls in this folder. |
