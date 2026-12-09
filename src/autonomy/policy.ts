@@ -1,13 +1,5 @@
 // Blast classes, the trust ledger and precedent: what decides how far the tool may act alone.
-import { ms, minutes, type Envelope, type Instant, type Intent, type RunFinished, type RunStarted, type VerdictLevel } from '../core/index.ts'
-
-export interface ActionRule {
-  tool: string
-  pattern?: string
-  path?: string
-  class: number
-  reason: string
-}
+import { ms, minutes, type Envelope, type Instant, type Intent, type RunFinished, type RunStarted, type VerdictLevel, type ActionRule } from '../core/index.ts'
 
 export interface AutonomyPolicy {
   classes: Record<string, number>
@@ -102,28 +94,5 @@ export function findPrecedent(kind: string, repo: string | null, cls: number, an
   return match ? { decision: match.decision, at: match.at } : null
 }
 
-export type ActionVerdict = 'allow' | 'ask' | 'deny'
-
-export interface Action {
-  tool: string
-  command?: string
-  path?: string
-}
-
-/** The class of one tool call, from the first action rule that matches it. Unmatched calls are class 1. */
-export function classifyAction(action: Action, policy: AutonomyPolicy): { cls: number; reason: string } {
-  for (const rule of policy.actionRules) {
-    if (!new RegExp(`^(${rule.tool})$`).test(action.tool)) continue
-    if (rule.pattern !== undefined && !new RegExp(rule.pattern).test(action.command ?? '')) continue
-    if (rule.path !== undefined && !new RegExp(rule.path).test(action.path ?? '')) continue
-    return { cls: rule.class, reason: rule.reason }
-  }
-  return { cls: 1, reason: 'local action' }
-}
-
 /** A tool call of class 4 or more stops for a decision. */
-export const verdictForClass = (cls: number): ActionVerdict => (cls >= 4 ? 'ask' : 'allow')
-
-export function judgeAction(action: Action, policy: AutonomyPolicy): ActionVerdict {
-  return verdictForClass(classifyAction(action, policy).cls)
-}
+export const verdictForClass = (cls: number): 'allow' | 'ask' => (cls >= 4 ? 'ask' : 'allow')

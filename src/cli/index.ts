@@ -3,7 +3,7 @@
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { callApi, type ApiAnswer } from '../api/index.ts'
-import { CODE_DIR, dataDir, loadConfig, withToolPath, type Config } from '../config/index.ts'
+import { CODE_DIR, dataDir, loadConfig, withToolPath } from '../config/index.ts'
 import type { DecisionCard, RunView, UnitView } from '../core/index.ts'
 import { tick } from '../loop/index.ts'
 import type { RuntimePort, UntrackedSession } from '../ports/index.ts'
@@ -87,27 +87,16 @@ export function showStatus(answer: ApiAnswer, closeAfterIdleMin: number): string
   return parts.join('\n')
 }
 
-/** Finds the card whose id starts with the given prefix, as status prints 8 characters. */
-async function cardId(engineDir: string, config: Config, prefix: string): Promise<string> {
-  const { store } = buildEngine(config, engineDir)
-  const answer = await callApi(store, 'list_decisions')
-  if (!answer.ok) return prefix
-  const match = (answer.decisions as DecisionCard[]).filter((d) => d.id.startsWith(prefix))
-  return match.length === 1 ? match[0]!.id : prefix
+/** The one id that starts with the given prefix, as status prints 8 characters, or the prefix itself. */
+function byPrefix(ids: string[], prefix: string): string {
+  const match = ids.filter((id) => id.startsWith(prefix))
+  return match.length === 1 ? match[0]! : prefix
 }
 
 /** Finds a unit by its id, or by the name that status prints, such as `app!12` or `PROJ-7`. */
 export function unitId(units: UnitView[], name: string): string {
   const match = units.filter((u) => u.id === name || u.urls.some((url) => target(url, '') === name))
   return match.length === 1 ? match[0]!.id : name
-}
-
-async function leaseId(engineDir: string, config: Config, prefix: string): Promise<string> {
-  const { store } = buildEngine(config, engineDir)
-  const answer = await callApi(store, 'list_runs')
-  if (!answer.ok) return prefix
-  const match = (answer.runs as RunView[]).filter((r) => r.lease.startsWith(prefix))
-  return match.length === 1 ? match[0]!.lease : prefix
 }
 
 export async function main(argv: string[]): Promise<number> {
@@ -122,6 +111,14 @@ export async function main(argv: string[]): Promise<number> {
   const config = loadConfig(dir)
   const engine = buildEngine(config, dir)
   const api = async (call: string, callArgs: Record<string, unknown> = {}) => callApi(engine.store, call, callArgs)
+  const cardId = async (prefix: string) => {
+    const answer = await api('list_decisions')
+    return answer.ok ? byPrefix((answer.decisions as DecisionCard[]).map((d) => d.id), prefix) : prefix
+  }
+  const leaseId = async (prefix: string) => {
+    const answer = await api('list_runs')
+    return answer.ok ? byPrefix((answer.runs as RunView[]).map((r) => r.lease), prefix) : prefix
+  }
   const done = (answer: ApiAnswer) => {
     if (!answer.ok) return fail(answer.error)
     process.stdout.write('Done. The next tick acts on it.\n')
@@ -155,7 +152,7 @@ export async function main(argv: string[]): Promise<number> {
     }
     case 'answer': {
       if (args.length !== 2) return fail('Usage: landing-crew answer <card> <option>')
-      return done(await api('answer', { id: await cardId(dir, config, args[0]!), option: args[1], by: 'cli' }))
+      return done(await api('answer', { id: await cardId(args[0]!), option: args[1], by: 'cli' }))
     }
     case 'allow': {
       if (args.length !== 1) return fail('Usage: landing-crew allow <guard-call>')
@@ -176,17 +173,17 @@ export async function main(argv: string[]): Promise<number> {
     }
     case 'stop': {
       if (args.length !== 1) return fail('Usage: landing-crew stop <session>')
-      return done(await api('stop', { lease: await leaseId(dir, config, args[0]!) }))
+      return done(await api('stop', { lease: await leaseId(args[0]!) }))
     }
     case 'complete': {
       if (args.length !== 1) return fail('Usage: landing-crew complete <session>')
-      return done(await api('complete', { lease: await leaseId(dir, config, args[0]!) }))
+      return done(await api('complete', { lease: await leaseId(args[0]!) }))
     }
     case 'repair-runtime':
       return done(await api('repair_runtime'))
     case 'tail': {
       if (!args[0] || !engine.runtime) return fail('Usage: landing-crew tail <session> [lines]')
-      const lease = await leaseId(dir, config, args[0])
+      const lease = await leaseId(args[0])
       const runs = await api('list_runs')
       const run = !runs.ok ? undefined : (runs.runs as RunView[]).find((r) => r.lease === lease)
       if (!run) return fail(`No open session ${args[0]}`)

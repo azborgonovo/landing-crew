@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // The Notify adapter: a desktop notification on macOS (osascript) or Linux (notify-send).
 // On another system it accepts the notice and shows nothing, because the log already holds it.
-import { exec, Failure, serve } from '../shared/io.ts'
+import { exec, serve } from '../shared/io.ts'
 
-await serve(async (request) => {
-  if (request.op !== 'notify') throw new Failure('invalid', `unknown op ${String(request.op)}`)
+await serve({ notify: async (request) => {
   const title = String(request.title ?? '')
   const text = String(request.text ?? '')
   if (process.platform === 'darwin') {
@@ -14,4 +13,4 @@ await serve(async (request) => {
     await exec('notify-send', [title, text])
   }
   return { ok: true }
-})
+} })

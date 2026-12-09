@@ -3,6 +3,7 @@
 import { spawn } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { text } from 'node:stream/consumers'
 
 export type ErrorKind = 'auth' | 'unavailable' | 'invalid'
 
@@ -14,24 +15,23 @@ export class Failure extends Error {
   }
 }
 
-async function readStdin(): Promise<string> {
-  let text = ''
-  for await (const chunk of process.stdin) text += chunk
-  return text
-}
+type Request = Record<string, unknown>
 
-export async function serve(handler: (request: Record<string, unknown>) => Promise<unknown>): Promise<void> {
+/** Answers one request with the handler of its `op`. */
+export async function serve(ops: Record<string, (request: Request) => Promise<unknown>>): Promise<void> {
   let answer: unknown
   let code = 0
   try {
-    const text = await readStdin()
-    let request: unknown
+    const input = await text(process.stdin)
+    let request: Request
     try {
-      request = JSON.parse(text || '{}')
+      request = JSON.parse(input || '{}') as Request
     } catch {
       throw new Failure('invalid', 'the request is not JSON')
     }
-    answer = await handler(request as Record<string, unknown>)
+    const handler = Object.hasOwn(ops, String(request.op)) ? ops[String(request.op)] : undefined
+    if (!handler) throw new Failure('invalid', `unknown op ${String(request.op)}`)
+    answer = await handler(request)
   } catch (err) {
     const kind = err instanceof Failure ? err.kind : 'unavailable'
     answer = { error: { kind, detail: (err as Error).message } }

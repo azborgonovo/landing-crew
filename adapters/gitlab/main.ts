@@ -160,12 +160,9 @@ class Poll {
       if (!flagged && !(await this.behindTarget(mr))) continue
       const change = changeOf(mr, true)
       const id = `${change.ref}:rebase:${mr.sha}`
-      if (this.cursor.ci_seen.includes(id)) {
-        this.add('change.needs_rebase', id, [change.ref, `commit:${mr.sha}`], 'self', now, { change, sha: mr.sha, shared: false })
-        continue
-      }
-      const shared = await this.sharedBranch(mr)
-      this.cursor.ci_seen.push(id)
+      const seen = this.cursor.ci_seen.includes(id)
+      const shared = seen ? false : await this.sharedBranch(mr)
+      if (!seen) this.cursor.ci_seen.push(id)
       this.add('change.needs_rebase', id, [change.ref, `commit:${mr.sha}`], 'self', now, { change, sha: mr.sha, shared })
     }
   }
@@ -193,7 +190,7 @@ class Poll {
         cause = shared ? 'shared' : 'own'
       }
       this.cursor.ci_seen.push(id)
-      this.add('ci.failed', id, [change.ref, `pipeline:${repoKey(change)}/${pipeline.id}`, `commit:${pipeline.sha}`],
+      this.add('ci.failed', id, [change.ref, `pipeline:${String(change.repo ?? '')}/${pipeline.id}`, `commit:${pipeline.sha}`],
         this.actor(pipeline.user?.username), utc(pipeline.updated_at, now),
         { change, pipeline: pipeline.id, sha: pipeline.sha, failed_jobs: failed, cause })
     }
@@ -313,8 +310,6 @@ class Poll {
   }
 }
 
-const repoKey = (change: Record<string, unknown>): string => String(change.repo ?? '')
-
 async function poll(options: Options, since: unknown): Promise<unknown> {
   const old = since as Cursor | { v: number } | null
   // Version 1 checked one environment name, so its `unavailable` list can hold MRs that did deploy.
@@ -338,7 +333,4 @@ async function poll(options: Options, since: unknown): Promise<unknown> {
   return { cursor, signals: p.signals }
 }
 
-await serve(async (request) => {
-  if (request.op !== 'poll') throw new Failure('invalid', `unknown op ${String(request.op)}`)
-  return poll(request.options as Options, request.since_cursor)
-})
+await serve({ poll: async (request) => poll(request.options as Options, request.since_cursor) })

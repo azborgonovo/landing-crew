@@ -120,14 +120,14 @@ const clip = (text: string): string => {
 }
 
 /** What the agent in a terminal last said, for a person: Claude's recap, else its last saved message, else its last message on the screen. */
-function lastWords(handle: string, lines: string[]): string {
+function lastWords(lines: string[], saved: () => string | null): string {
   const recap = lines.findLastIndex((l) => l.startsWith(RECAP))
   const message = lines.findLastIndex((l) => l.startsWith('⏺ ') && !l.startsWith('⏺ Agent "'))
   if (recap > message) {
     return block(lines, recap).join(' ').slice(RECAP.length).replace(/\(turn off recaps in \/config\)\s*$/, '')
   }
-  const saved = lastSavedMessage(`terminal:${handle}`)
-  if (saved) return saved
+  const last = saved()
+  if (last) return last
   return message >= 0 ? block(lines, message).join(' ').replace(/^⏺\s*/, '') : (lines.at(-1) ?? '')
 }
 
@@ -137,18 +137,27 @@ const plain = (text: string): string =>
 
 const MODEL_FLAGS = ['--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence']
 
+const askModel = (o: Options, promptFile: string, input: string, timeoutMs: number) =>
+  exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(promptFile, 'utf8')], { input, timeoutMs })
+
+const readCache = (file: string): Record<string, string> =>
+  existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>) : {}
+
+/** Keeps the latest 200 entries, so a cache file does not grow without end. */
+const writeCache = (file: string, cache: Record<string, string>, key: string, value: string): void =>
+  writeFileSync(file, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, value]])))
+
 /** One short line of what a waiting session asks. Null when the summary is off or the model gave nothing. */
 async function summarize(id: string, words: string, o: Options): Promise<string | null> {
   if (!o.outcome_summary_prompt_file || !words.trim()) return null
-  const cache = existsSync(SUMMARY_CACHE) ? (JSON.parse(readFileSync(SUMMARY_CACHE, 'utf8')) as Record<string, string>) : {}
+  const cache = readCache(SUMMARY_CACHE)
   if (id in cache) return cache[id] || null
-  const r = await exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(o.outcome_summary_prompt_file, 'utf8')],
-    { input: words.slice(0, 4000), timeoutMs: 60_000 })
+  const r = await askModel(o, o.outcome_summary_prompt_file, words.slice(0, 4000), 60_000)
   const line = r.code === 0 ? (r.stdout.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '') : ''
   const summary = plain(line).replace(/^["'`]+|["'`]+$/g, '').replace(/\.$/, '').trim()
   const short = summary.length > 60 ? `${summary.slice(0, 59)}…` : summary
   // A failed call is kept too, so one question costs one call, and the panel shows the question itself.
-  writeFileSync(SUMMARY_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [id, short]])))
+  writeCache(SUMMARY_CACHE, cache, id, short)
   return short || null
 }
 
@@ -163,6 +172,8 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   // The footer and the recap change while the session waits, so the key leaves them out, and one question stays one question.
   const lines = withoutRecap(screen)
   const key = hash(handle + lines.join('\n'))
+  let saved: string | null | undefined
+  const savedMessage = () => (saved === undefined ? (saved = lastSavedMessage(`terminal:${handle}`)) : saved)
   if (o.outcome_pattern) {
     const pattern = new RegExp(o.outcome_pattern)
     for (const line of [...lines].reverse()) {
@@ -170,24 +181,24 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
         if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
         if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
-        return asks(`idle:${key}`, lastWords(handle, screen), o)
+        return asks(`idle:${key}`, lastWords(screen, savedMessage), o)
       }
     }
   }
   // The tool output on the screen above a finished report reads to the model as an open problem.
-  const input = lastSavedMessage(`terminal:${handle}`) ?? lines.join('\n')
+  const input = savedMessage() ?? lines.join('\n')
   const verdictKey = hash(handle + input)
-  const cache = existsSync(OUTCOME_CACHE) ? (JSON.parse(readFileSync(OUTCOME_CACHE, 'utf8')) as Record<string, string>) : {}
+  const cache = readCache(OUTCOME_CACHE)
   let verdict = cache[verdictKey]
   if (!verdict) {
-    const r = await exec('claude', ['-p', '--model', o.outcome_model, ...MODEL_FLAGS, '--system-prompt', readFileSync(o.outcome_prompt_file, 'utf8')],
-      { input, timeoutMs: 120_000 })
+    const r = await askModel(o, o.outcome_prompt_file, input, 120_000)
     // A failed call counts as a question, so a run never closes on a guess.
     verdict = r.code === 0 && r.stdout.trim() === 'DONE' ? 'DONE' : 'INPUT'
-    writeFileSync(OUTCOME_CACHE, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [verdictKey, verdict]])))
+    writeCache(OUTCOME_CACHE, cache, verdictKey, verdict)
   }
-  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(lastWords(handle, screen)) }
-  return asks(`idle:${key}`, lastWords(handle, screen), o)
+  const words = lastWords(screen, savedMessage)
+  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(words) }
+  return asks(`idle:${key}`, words, o)
 }
 
 const isGone = (show: Json): boolean => {
@@ -195,6 +206,9 @@ const isGone = (show: Json): boolean => {
   // Orca keeps a record of a closed terminal for some time, with an exit cause.
   return show.error?.code === 'terminal_handle_stale' || (!!t && (t.connected === false || t.exitCause != null))
 }
+
+const waitIdle = (handle: string): Promise<Json> =>
+  orca(['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', '1500'])
 
 const waitsOnTool = (t: Json) => ({ state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(t.agentWait))}`, text: 'a tool waits for you' } })
 
@@ -205,7 +219,7 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   if (!t) return { state: 'unknown' }
   // A terminal whose tab the user closed still runs, so it keeps its state and waits for the user like any other.
   if (t.agentWait != null) return waitsOnTool(t)
-  const wait = await orca(['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', '1500'])
+  const wait = await waitIdle(handle)
   if (wait.ok !== false) return bareOutcome(handle, o)
   switch (wait.error?.code) {
     case 'timeout': return { state: 'working' }
@@ -317,8 +331,7 @@ interface Untracked { handle: string; title: string; idle_min: number }
 
 /** The agent terminals in the work folder that no kept run and no Orca worker owns. */
 async function untracked(workdir: string, keep: string[]): Promise<Untracked[]> {
-  const list = await orca(['terminal', 'list', '--worktree', `path:${workdir}`])
-  const workers = await orca(['orchestration', 'worker-list'])
+  const [list, workers] = await Promise.all([orca(['terminal', 'list', '--worktree', `path:${workdir}`]), orca(['orchestration', 'worker-list'])])
   if (!Array.isArray(list.result?.terminals) || !Array.isArray(workers.result?.workers)) {
     throw new Failure('unavailable', 'orca gave no list of terminals or workers')
   }
@@ -338,8 +351,7 @@ async function sweep(workdir: string, keep: string[], idleMin: number): Promise<
     const s = show.result?.terminal
     if (!s || isGone(show) || (s.agentWait != null && s.orphaned !== true)) continue
     if (s.agentWait == null) {
-      const wait = await orca(['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', '1500'])
-      if (wait.ok === false) continue
+      if ((await waitIdle(handle)).ok === false) continue
     }
     const text = (await tail(handle, 5000)).join('\n')
     sessions.push({ title: t.title, text, closed: await closeTerminal(handle) })
@@ -367,19 +379,15 @@ function split(handle: string): ['worker' | 'terminal', string] {
   return [kind, handle.slice(i + 1)]
 }
 
-await serve(async (r) => {
-  const o = (r.options ?? {}) as Options
-  switch (r.op) {
-    case 'start': return start(r)
-    case 'poll': {
-      const [kind, id] = split(String(r.handle))
-      return kind === 'worker' ? pollWorker(id) : pollTerminal(id, o)
-    }
-    case 'stop': return stop(String(r.handle))
-    case 'transcript': return transcript(String(r.handle))
-    case 'strays': return { sessions: (await untracked(String(r.workdir), (r.keep as string[] | undefined) ?? [])).map(({ title, idle_min }) => ({ title, idle_min })) }
-    case 'sweep': return sweep(String(r.workdir), (r.keep as string[] | undefined) ?? [], Number(r.idle_min))
-    case 'ready': await ready(); return { ok: true }
-    default: throw new Failure('invalid', `unknown op ${String(r.op)}`)
-  }
+await serve({
+  start: (r) => start(r),
+  poll: async (r) => {
+    const [kind, id] = split(String(r.handle))
+    return kind === 'worker' ? pollWorker(id) : pollTerminal(id, (r.options ?? {}) as Options)
+  },
+  stop: (r) => stop(String(r.handle)),
+  transcript: (r) => transcript(String(r.handle)),
+  strays: async (r) => ({ sessions: (await untracked(String(r.workdir), (r.keep as string[] | undefined) ?? [])).map(({ title, idle_min }) => ({ title, idle_min })) }),
+  sweep: (r) => sweep(String(r.workdir), (r.keep as string[] | undefined) ?? [], Number(r.idle_min)),
+  ready: async () => { await ready(); return { ok: true } }
 })

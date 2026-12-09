@@ -1,7 +1,7 @@
 // Takes leases, maps intents to skill commands, starts runs through the AgentRuntime port, and
 // follows each open run until it closes.
 import {
-  AdapterError, envelope, minutes, ms, notice, stableId, uuid,
+  AdapterError, envelope, intentSkipped, minutes, ms, notice, utcDay, uuid,
   type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Verdict
 } from '../core/index.ts'
 import type { RunPoll, RuntimePort } from '../ports/index.ts'
@@ -190,10 +190,7 @@ class Runs {
         this.say(`Claude ${this.label(lease)} needs you`, `${l.url ?? l.unit}: ${(q.summary ?? q.text).slice(0, 200)}`)
         return
       }
-      const asked = lease.needsInput.at(-1)!
-      if (this.c.releaseLockAfterMin > 0 && ms(this.now) - ms(asked.at) >= minutes(this.c.releaseLockAfterMin)) {
-        await this.close(lease, `no activity for ${this.c.releaseLockAfterMin} min`, true)
-      }
+      await this.closeIfInactive(lease, lease.needsInput.at(-1)!.at)
       return
     }
 
@@ -210,20 +207,21 @@ class Runs {
     }
     if (waitsForInput(lease)) {
       // A finished run that asked a question later is one that waits for you.
-      const asked = lease.needsInput.at(-1)!
-      if (this.c.releaseLockAfterMin > 0 && ms(this.now) - ms(asked.at) >= minutes(this.c.releaseLockAfterMin)) {
-        await this.close(lease, `no activity for ${this.c.releaseLockAfterMin} min`, true)
-      }
+      await this.closeIfInactive(lease, lease.needsInput.at(-1)!.at)
       return
     }
     const idle = restingSince(lease) ?? lease.finished.at
     if (lease.finished.outcome !== 'succeeded' || waitsForReview(lease)) {
-      if (this.c.releaseLockAfterMin > 0 && ms(this.now) - ms(idle) >= minutes(this.c.releaseLockAfterMin)) {
-        await this.close(lease, `no activity for ${this.c.releaseLockAfterMin} min`, true)
-      }
+      await this.closeIfInactive(lease, idle)
       return
     }
     if (ms(this.now) - ms(idle) >= minutes(this.c.closeAfterIdleMin)) await this.close(lease, 'finished')
+  }
+
+  private async closeIfInactive(lease: Lease, since: Instant): Promise<void> {
+    if (this.c.releaseLockAfterMin > 0 && ms(this.now) - ms(since) >= minutes(this.c.releaseLockAfterMin)) {
+      await this.close(lease, `no activity for ${this.c.releaseLockAfterMin} min`, true)
+    }
   }
 
   /** Closes the agent sessions that no open run owns, such as one that the runtime resumed on its own. */
@@ -300,7 +298,7 @@ class Runs {
     const openUnits = new Set([...this.book.open.values()].map((l) => l.started.unit))
     const startedRepos = new Set<string>()
     let running = this.working()
-    const today = this.now.slice(0, 10)
+    const today = utcDay(this.now)
     const counts = this.book.runsByDay.get(today) ?? new Map<string, number>()
 
     for (const [unit, intents] of units) {
@@ -315,8 +313,7 @@ class Runs {
         const limit = this.c.dailyLimits[intent.kind]
         const used = counts.get(`${intent.kind}|${intent.url ?? unit}`) ?? 0
         if (limit !== undefined && used >= limit) {
-          this.out.push(envelope('intent.skipped', this.now, intent.refs,
-            { unit, kind: intent.kind, signals: intent.signals, reason: `it reached ${limit} runs today` }, stableId('skipped', intent.id)))
+          this.out.push(intentSkipped(intent, `it reached ${limit} runs today`, this.now))
           this.input.log(`Skipped ${intent.kind} for ${intent.url}: it reached ${limit} runs today`)
           this.say(`Claude skipped ${intent.kind}`, `${intent.url}: it reached ${limit} runs today`)
           continue

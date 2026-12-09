@@ -1,5 +1,6 @@
 // The default configuration. landing-crew.local.json in the data folder replaces any of these
 // keys: objects merge key by key, and every other value replaces the default.
+import type { ActionRule } from '../core/index.ts'
 
 export const defaults = {
   /** The intent kinds that the engine plans. Leave one out to turn its watcher off. */
@@ -138,14 +139,6 @@ export const defaults = {
   } as Record<string, string>,
   /** An adapter that takes longer than this is skipped for the tick. */
   adapterTimeoutSec: 180
-}
-
-export interface ActionRule {
-  tool: string
-  pattern?: string
-  path?: string
-  class: number
-  reason: string
 }
 
 export type Config = typeof defaults

@@ -25,8 +25,7 @@ async function query(jql: string): Promise<Issue[]> {
   }
 }
 
-await serve(async (request) => {
-  if (request.op !== 'poll') throw new Failure('invalid', `unknown op ${String(request.op)}`)
+await serve({ poll: async (request) => {
   const o = request.options as Options
   if (!o.triage_query) return { cursor: null, signals: [] }
   const issues = await query(o.triage_query)
@@ -41,4 +40,4 @@ await serve(async (request) => {
     }
   })
   return { cursor: null, signals }
-})
+} })

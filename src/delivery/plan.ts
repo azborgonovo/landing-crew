@@ -1,6 +1,6 @@
 // Computes the state of each unit from evidence, compares it with the unit's goal, and returns
 // the next intents. A pure function of the events and the time.
-import { envelope, minutes, ms, notice, stableId, utcDay, type Envelope, type Instant, type Intent, type UnitView } from '../core/index.ts'
+import { envelope, maxTime, minutes, ms, notice, stableId, utcDay, type Envelope, type Instant, type Intent, type UnitView } from '../core/index.ts'
 import { buildModel, type Change, type DeliveryConfig, type Model, type Seen, type Unit } from './model.ts'
 
 export const STATES = [
@@ -20,9 +20,6 @@ export interface UnitState {
 
 const latest = (list: Seen[]): Seen | undefined =>
   list.reduce<Seen | undefined>((a, b) => (!a || ms(b.received) >= ms(a.received) ? b : a), undefined)
-
-const maxTime = (times: Instant[]): Instant | null =>
-  times.length ? times.reduce((a, b) => (ms(b) > ms(a) ? b : a)) : null
 
 const liveChanges = (u: Unit): Change[] => [...u.changes.values()].filter((c) => !c.closed)
 
@@ -86,7 +83,10 @@ interface Planned {
   events: Envelope[]
   /** The next intent kind of each unit, or `wait`, for the unit view. */
   next: Map<string, string>
+  states: Map<string, UnitState>
 }
+
+const enabled = (config: DeliveryConfig, kind: string): boolean => config.enabledKinds.includes(kind)
 
 export function goalFor(u: Unit, config: DeliveryConfig): string {
   return u.role === 'reviewer' ? 'CLOSED' : config.goal
@@ -113,7 +113,7 @@ const pending = (list: Seen[], model: Model): Seen[] =>
   list.filter((s) => !s.baseline && !model.consumed.has(s.signal.id))
 
 function changeTriggers(u: Unit, c: Change, model: Model, now: Instant, out: Planned, config: DeliveryConfig): void {
-  const on = (kind: string) => config.enabledKinds.includes(kind)
+  const on = (kind: string) => enabled(config, kind)
   const runsOnChange = u.runs.filter((r) => r.refs.includes(c.info.ref))
   const lastRunAt = maxTime(runsOnChange.map((r) => r.at))
 
@@ -174,8 +174,14 @@ function describeComments(list: Seen[]): string {
 const skipped = (u: Unit, signals: string[], reason: string, now: Instant): Envelope =>
   envelope('unit.trigger_skipped', now, [], { unit: u.id, signals, reason }, stableId('skip', u.id, ...signals))
 
+/** The step after a late state, with the reason the intent gives. */
+const LATE_STEPS: Record<string, [kind: string, reason: string]> = {
+  VERIFIED: ['release', 'verified, the feature flag is off'],
+  RELEASED: ['announce', 'released to users']
+}
+
 function lifecycle(u: Unit, st: UnitState, model: Model, now: Instant, out: Planned, config: DeliveryConfig): string | null {
-  const on = (kind: string) => config.enabledKinds.includes(kind)
+  const on = (kind: string) => enabled(config, kind)
   const goal = goalFor(u, config)
   if (st.state === 'REGRESSED') {
     const ids = [...u.regressions.map((s) => s.signal.id), ...[...u.changes.values()].flatMap((c) => c.reverted ? [c.reverted.signal.id] : [])]
@@ -211,17 +217,13 @@ function lifecycle(u: Unit, st: UnitState, model: Model, now: Instant, out: Plan
       out.intents.push(makeIntent('verify', u, null, ids, `in production since ${st.since!.slice(0, 16).replace('T', ' ')} UTC`))
       return 'verify'
     }
-    case 'VERIFIED': {
-      const id = `${u.id}:release`
-      if (!on('release') || model.consumed.has(id)) return 'wait'
-      out.intents.push(makeIntent('release', u, null, [id], 'verified, the feature flag is off'))
-      return 'release'
-    }
+    case 'VERIFIED':
     case 'RELEASED': {
-      const id = `${u.id}:announce`
-      if (!on('announce') || model.consumed.has(id)) return 'wait'
-      out.intents.push(makeIntent('announce', u, null, [id], 'released to users'))
-      return 'announce'
+      const [kind, reason] = LATE_STEPS[st.state]!
+      const id = `${u.id}:${kind}`
+      if (!on(kind) || model.consumed.has(id)) return 'wait'
+      out.intents.push(makeIntent(kind, u, null, [id], reason))
+      return kind
     }
     case 'MERGED':
       // A unit whose project never deployed to production is not followed further.
@@ -238,10 +240,11 @@ export function plan(events: Envelope[], now: Instant, config: DeliveryConfig): 
 }
 
 export function planWithModel(model: Model, now: Instant, config: DeliveryConfig): Planned {
-  const out: Planned = { intents: [], events: [], next: new Map() }
+  const out: Planned = { intents: [], events: [], next: new Map(), states: new Map() }
   const stuck: Unit[] = []
   for (const u of model.units.values()) {
     const st = unitState(u, now, config)
+    out.states.set(u.id, st)
     if (u.lastState?.state !== st.state) {
       out.events.push(envelope('unit.state_changed', now, unitRefs(u),
         { unit: u.id, from: u.lastState?.state ?? null, to: st.state, mark: st.mark },
@@ -257,14 +260,14 @@ export function planWithModel(model: Model, now: Instant, config: DeliveryConfig
     if (u.role === 'reviewer') {
       for (const c of u.changes.values()) {
         const requests = pending(c.reviewRequests, model)
-        if (c.open && requests.length && config.enabledKinds.includes('review')) {
+        if (c.open && requests.length && enabled(config, 'review')) {
           out.intents.push(makeIntent('review', u, c, requests.map((s) => s.signal.id), 'review requested'))
         }
       }
     } else {
       for (const c of u.changes.values()) if (c.open && c.info.mine) changeTriggers(u, c, model, now, out, config)
       const triage = pending(u.triage, model)
-      if (triage.length && config.enabledKinds.includes('triage') && u.item) {
+      if (triage.length && enabled(config, 'triage') && u.item) {
         out.intents.push(makeIntent('triage', u, null, triage.map((s) => s.signal.id), 'matched the triage query'))
       }
     }
@@ -293,7 +296,7 @@ export function projectUnits(events: Envelope[], now: Instant, config: DeliveryC
   const planned = planWithModel(model, now, config)
   const views: UnitView[] = []
   for (const u of model.units.values()) {
-    const st = unitState(u, now, config)
+    const st = planned.states.get(u.id)!
     const goal = goalFor(u, config)
     const done = rank(st.state) >= rank(goal) || st.state === 'ABANDONED'
     if (done && ms(now) - ms(u.lastActivity) > minutes(14 * 1440)) continue

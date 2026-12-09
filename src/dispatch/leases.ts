@@ -1,5 +1,5 @@
 // The lease records, folded from the event log: one open lease per unit at most.
-import { ms, type Envelope, type Instant, type RunFinished, type RunNeedsInput, type RunStarted, type RunView } from '../core/index.ts'
+import { maxTime, ms, utcDay, type Envelope, type Instant, type RunFinished, type RunNeedsInput, type RunStarted, type RunView } from '../core/index.ts'
 
 export interface Lease {
   started: RunStarted
@@ -36,7 +36,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
           started, startedAt: e.at, needsInput: [], finished: null, completedAt: null, resumedAt: null,
           unknownSince: null, notified: new Set(), stopRequested: false, closeFailed: false
         })
-        const day = e.at.slice(0, 10)
+        const day = utcDay(e.at)
         const counts = book.runsByDay.get(day) ?? new Map<string, number>()
         for (const kind of started.kinds) {
           const key = `${kind}|${started.url ?? started.unit}`
@@ -76,18 +76,15 @@ export function readLeases(events: Envelope[]): LeaseBook {
 
 /** The time since which the run has had no activity: its finish, its last question, or its last resume. */
 export function idleSince(lease: Lease): Instant | null {
-  const times = [lease.finished?.at, lease.needsInput.at(-1)?.at].filter((t): t is Instant => !!t)
-  if (!times.length) return null
-  const last = times.reduce((a, b) => (ms(b) > ms(a) ? b : a))
+  const last = maxTime([lease.finished?.at, lease.needsInput.at(-1)?.at].filter((t): t is Instant => !!t))
+  if (!last) return null
   return lease.resumedAt && ms(lease.resumedAt) > ms(last) ? null : last
 }
 
 /** The time since which a finished run has rested: its last activity, or when you marked it complete if that came later. */
 export function restingSince(lease: Lease): Instant | null {
   const idle = idleSince(lease)
-  const done = lease.completedAt
-  if (!idle || !done) return idle
-  return ms(done) > ms(idle) ? done : idle
+  return idle && lease.completedAt ? maxTime([idle, lease.completedAt]) : idle
 }
 
 /** A finished run of a review kind that you did not mark complete yet. */

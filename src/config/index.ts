@@ -4,7 +4,7 @@ import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defaults, type Config } from './defaults.ts'
 
-export { defaults, type ActionRule, type Config } from './defaults.ts'
+export { defaults, type Config } from './defaults.ts'
 
 export const CODE_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 export const LOCAL_FILE = 'landing-crew.local.json'

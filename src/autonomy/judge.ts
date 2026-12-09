@@ -1,7 +1,7 @@
 // Gives each intent a verdict, and keeps the decision cards: one for each intent that needs a
 // decision before its run starts. A run asks its questions in its own session.
 import {
-  envelope, minutes, ms, stableId, toInstant,
+  envelope, intentSkipped, minutes, ms, stableId, toInstant,
   type DecisionAnswered, type DecisionCard, type Envelope, type Instant, type Intent, type Verdict
 } from '../core/index.ts'
 import { classOf, findPrecedent, startLevel, trustKey, trustLedger, type AutonomyPolicy } from './policy.ts'
@@ -74,15 +74,7 @@ export function judge(intents: Intent[], events: Envelope[], now: Instant, polic
   const expiry = toInstant(ms(now) + minutes(policy.decisionExpiryMin))
   const cardOfIntent = new Map([...d.cards.values()].filter((c) => c.intent_id).map((c) => [c.intent_id!, c]))
 
-  const skip = (intent: Intent, reason: string) =>
-    out.events.push(envelope('intent.skipped', now, intent.refs,
-      { unit: intent.unit, kind: intent.kind, signals: intent.signals, reason }, stableId('skipped', intent.id)))
-
   for (const intent of intents) {
-    if (intent.kind === 'wait') {
-      out.verdicts.push({ intent_id: intent.id, level: 'wait' })
-      continue
-    }
     const cls = classOf(intent, policy)
     if (cls === undefined) {
       out.warnings.push(`No class for the intent kind ${intent.kind}, so it waits`)
@@ -102,7 +94,7 @@ export function judge(intents: Intent[], events: Envelope[], now: Instant, polic
       } else if (outcome.option === 'run') {
         out.verdicts.push({ intent_id: intent.id, level: 'act_and_report', decision_id: card.id })
       } else {
-        skip(intent, `decision ${card.id}: ${outcome.option}`)
+        out.events.push(intentSkipped(intent, `decision ${card.id}: ${outcome.option}`, now))
         out.verdicts.push({ intent_id: intent.id, level: 'wait', decision_id: card.id })
       }
       continue

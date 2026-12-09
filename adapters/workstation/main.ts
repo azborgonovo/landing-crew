@@ -3,7 +3,7 @@
 // uncommitted changes in one of your clones, and when an agent terminal opens or closes on it.
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { exec, Failure, serve } from '../shared/io.ts'
+import { exec, serve } from '../shared/io.ts'
 
 interface Cursor { v: 1; seq: number; dirty: Record<string, string>; agents: Record<string, string> }
 
@@ -68,8 +68,7 @@ async function agentPaths(): Promise<Map<string, number>> {
   return out
 }
 
-await serve(async (request) => {
-  if (request.op !== 'poll') throw new Failure('invalid', `unknown op ${String(request.op)}`)
+await serve({ poll: async (request) => {
   const root = String((request.options as { root?: string }).root ?? '')
   const since = request.since_cursor as Cursor | null | undefined
   const cursor: Cursor = since?.v === 1 ? since : { v: 1, seq: 0, dirty: {}, agents: {} }
@@ -99,4 +98,4 @@ await serve(async (request) => {
   cursor.dirty = dirty
   cursor.agents = active
   return { cursor, signals }
-})
+} })

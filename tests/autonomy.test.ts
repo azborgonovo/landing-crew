@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { buildSnapshot, judge, judgeAction, openCards, trustKey, trustLedger } from '../src/autonomy/index.ts'
+import { buildSnapshot, judge, openCards, trustKey, trustLedger } from '../src/autonomy/index.ts'
 import { checkCard, envelope, stableId, type Envelope, type Intent } from '../src/core/index.ts'
 import { matchSnapshot } from '../plugin/src/match.ts'
 import { at, policy, runFinished, runStarted } from './helpers.ts'
@@ -96,23 +96,22 @@ describe('Autonomy contract tests', () => {
     assert.doesNotMatch(JSON.stringify(snapshot), /"class"|trust|precedent|act_and_report/)
   })
 
-  test('snapshot_agrees_with_judge', () => {
-    const p = policy()
-    const actions = [
-      { tool: 'Bash', command: 'git push --force origin feature' },
-      { tool: 'Bash', command: 'git push --force-with-lease origin feature' },
-      { tool: 'Bash', command: 'glab mr merge 12' },
-      { tool: 'Bash', command: 'npm test' },
-      { tool: 'Edit', path: 'db/migrations/0001_init.sql' },
-      { tool: 'Write', path: 'api/openapi.yaml' },
-      { tool: 'Edit', path: 'src/auth/login.ts' },
-      { tool: 'Edit', path: 'package.json' },
-      { tool: 'Edit', path: '.gitlab-ci.yml' },
-      { tool: 'Edit', path: 'src/app.ts' }
+  test('snapshot_classifies_tool_calls', () => {
+    const cases: [{ tool: string; command?: string; path?: string }, string][] = [
+      [{ tool: 'Bash', command: 'git push --force origin feature' }, 'ask'],
+      [{ tool: 'Bash', command: 'git push --force-with-lease origin feature' }, 'allow'],
+      [{ tool: 'Bash', command: 'glab mr merge 12' }, 'ask'],
+      [{ tool: 'Bash', command: 'npm test' }, 'allow'],
+      [{ tool: 'Edit', path: 'db/migrations/0001_init.sql' }, 'ask'],
+      [{ tool: 'Write', path: 'api/openapi.yaml' }, 'ask'],
+      [{ tool: 'Edit', path: 'src/auth/login.ts' }, 'ask'],
+      [{ tool: 'Edit', path: 'package.json' }, 'ask'],
+      [{ tool: 'Edit', path: '.gitlab-ci.yml' }, 'ask'],
+      [{ tool: 'Edit', path: 'src/app.ts' }, 'allow']
     ]
-    for (const a of actions) {
+    for (const [a, expected] of cases) {
       const fromGuard = matchSnapshot(snapshot, { tool: a.tool, command: a.command ?? '', path: a.path ?? '', call: 'x' }).verdict
-      assert.equal(fromGuard, judgeAction(a, p), JSON.stringify(a))
+      assert.equal(fromGuard, expected, JSON.stringify(a))
     }
   })
 
