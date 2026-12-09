@@ -39,4 +39,4 @@ This repository is public. Never commit data that belongs to a person, a team, o
 There are two exceptions:
 
 - The copyright line in `LICENSE`.
-- Links to the public repositories of the owner on `github.com/azborgonovo`, such as `ai-skills` and `agent-dispatcher`.
+- Links to the public repositories of the owner on `github.com/azborgonovo`, such as `ai-skills`.

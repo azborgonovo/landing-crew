@@ -4,7 +4,7 @@ Status: accepted
 
 ## Context
 
-agent-dispatcher is a zsh script. It worked for one developer, but the delivery model of landing-crew needs more than a script can hold: an event log, the state of each work unit, a trust model, and a guard. The design asks for these properties:
+A zsh script works for one developer, but the delivery model of landing-crew needs more than a script can hold: an event log, the state of each work unit, a trust model, and a guard. The design asks for these properties:
 
 - The engine names no product, so that each product can change without a change to the engine.
 - The tests run on macOS, Linux, and Windows, with no network.
@@ -21,7 +21,6 @@ agent-dispatcher is a zsh script. It worked for one developer, but the delivery 
 ## Changes from the plan
 
 - A rule in the guard snapshot matches a path with a regular expression, `path_pattern`, and not a glob. The guard and the engine then use one kind of pattern.
-- The plan asked for a switch that moves the ownership of each watcher from agent-dispatcher to landing-crew. landing-crew is a new repository with its own state, so you stop agent-dispatcher first, and the first tick of landing-crew records a baseline. No watcher has two owners.
 - The review skill sets `disable-model-invocation`, and an Orca worker wraps its spec as pasted text. So a review starts as a plain agent with its slash command as the first prompt. A `claude -p` call, or `outcome.pattern`, then tells a finished review from a review that waits.
 - The rule that tells a worker how to ask a question is in the Orca adapter, and not in the engine. The engine names no product.
 - If the guard never read a snapshot, it lets a call pass. A tick writes the snapshot before it starts a run, so no run of landing-crew can be at work then. This keeps the agents of other tools working before the first tick.

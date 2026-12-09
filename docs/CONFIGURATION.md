@@ -33,7 +33,7 @@ Put your own values in `landing-crew.local.json` in the data folder. Git ignores
 
 The data folder is the clone. To use another folder, set the environment variable `LANDING_CREW_DATA`. The tests do this.
 
-To start, copy `landing-crew.local.example.json`. If you used agent-dispatcher, run `bin/landing-crew import-dispatcher <agent-dispatcher folder>` in place of the copy. It writes the keys that differ from the defaults.
+To start, copy `landing-crew.local.example.json`.
 
 If the configuration has an error, a tick does nothing. `landing-crew install --check` shows each error.
 

@@ -141,8 +141,7 @@ describe('Delivery behavior tests', () => {
     }
   })
 
-  // The cases of tests/delivery.test.zsh in agent-dispatcher, replayed as events.
-  describe('delivery_watcher_parity', () => {
+  describe('delivery_watcher', () => {
     const verifyCfg = deliveryConfig({ goal: 'VERIFIED' })
     test('a merged MR that reaches production starts a verify session after the delay', () => {
       const c = change()

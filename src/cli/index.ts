@@ -1,15 +1,13 @@
 // The landing-crew command. Every command except tick, close-finished and tail goes through the
 // Engine API, so it reads no Store file itself. Status also asks the runtime for untracked sessions.
 import { spawnSync } from 'node:child_process'
-import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { callApi, type ApiAnswer } from '../api/index.ts'
-import { CODE_DIR, dataDir, loadConfig, LOCAL_FILE, withToolPath, type Config } from '../config/index.ts'
+import { CODE_DIR, dataDir, loadConfig, withToolPath, type Config } from '../config/index.ts'
 import type { DecisionCard, RunView, UnitView } from '../core/index.ts'
 import { tick } from '../loop/index.ts'
 import type { RuntimePort, UntrackedSession } from '../ports/index.ts'
 import { buildEngine } from '../wiring/index.ts'
-import { importDispatcherConfig } from './import.ts'
 
 const USAGE = `Usage: landing-crew <command>
 
@@ -25,8 +23,7 @@ const USAGE = `Usage: landing-crew <command>
   tail <lease> [lines]         Print the end of one session.
   api <call> [json]            Call the Engine API and print its JSON answer.
   install [--check | --print]  Install the clock job, check the tools, or print the job.
-  repair-runtime               Start sessions again after a runtime failure was fixed.
-  import-dispatcher <folder>   Write ${LOCAL_FILE} from an agent-dispatcher clone.`
+  repair-runtime               Start sessions again after a runtime failure was fixed.`
 
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
 
@@ -116,15 +113,6 @@ export async function main(argv: string[]): Promise<number> {
   const [command, ...args] = argv
   const dir = dataDir()
   process.env.PATH = withToolPath(process.env.PATH ?? '', dir)
-  if (command === 'import-dispatcher') {
-    const from = args[0]
-    if (!from) return fail('Usage: landing-crew import-dispatcher <agent-dispatcher folder>')
-    const file = join(dir, LOCAL_FILE)
-    if (existsSync(file)) return fail(`${file} exists. Move it away first, so nothing is overwritten.`)
-    writeFileSync(file, `${JSON.stringify(importDispatcherConfig(from), null, 2)}\n`)
-    process.stdout.write(`Wrote ${file}. Read it before the first tick.\n`)
-    return 0
-  }
   if (command === 'install') {
     const r = spawnSync(process.execPath, [join(CODE_DIR, 'adapters/clock/install.ts'), ...args], { stdio: 'inherit' })
     return r.status ?? 1

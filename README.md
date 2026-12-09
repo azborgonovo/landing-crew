@@ -50,9 +50,6 @@ Then load the Orca plugin, and set its "landing-crew folder" to your clone. [Loa
 
 The first tick records the current signals as the baseline, and it starts no session. From the second tick, each new signal can start a session.
 
-> [!TIP]
-> If you use [agent-dispatcher](https://github.com/azborgonovo/agent-dispatcher), run `bin/landing-crew import-dispatcher ~/code/agent-dispatcher` instead of the `cp` step. landing-crew replaces agent-dispatcher. Follow [Switch from agent-dispatcher](docs/OPERATIONS.md#switch-from-agent-dispatcher) to move.
-
 ## How it works
 
 A clock job runs `landing-crew tick` every 5 minutes. A work unit is one change, from the work item to production.

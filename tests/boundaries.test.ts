@@ -30,7 +30,7 @@ test('a module imports another module only through its index.ts', () => {
 
 test('the engine never names a product', () => {
   const products = /\b(orca|gitlab|glab|jira|twg|launchd|launchctl|osascript)\b/i
-  const allowed = new Set(['config/defaults.ts', 'config/index.ts', 'cli/import.ts', 'cli/index.ts', 'wiring/index.ts'])
+  const allowed = new Set(['config/defaults.ts', 'config/index.ts', 'cli/index.ts', 'wiring/index.ts'])
   const problems: string[] = []
   for (const file of files(SRC)) {
     const name = relative(SRC, file).split('\\').join('/')
@@ -46,6 +46,6 @@ test('the engine does not run programs, except the adapter client', () => {
   const problems = files(SRC)
     .filter((f) => /node:child_process/.test(readFileSync(f, 'utf8')))
     .map((f) => relative(SRC, f).split('\\').join('/'))
-    .filter((f) => !['ports/index.ts', 'cli/index.ts', 'cli/import.ts'].includes(f))
+    .filter((f) => !['ports/index.ts', 'cli/index.ts'].includes(f))
   assert.deepEqual(problems, [])
 })
