@@ -28,6 +28,10 @@ You answer the agents in their own sessions. The agents do the rebases, the pipe
 - **Your work comes first.** landing-crew does not start a session on a branch that has your uncommitted work or an open agent.
 - **A panel in Orca.** See each agent at work and the units that are stuck. Open a session, its MR, or its work item from the sidebar.
 
+<p align="center">
+  <img src="docs/images/panel.png" alt="The Landing crew panel in Orca. It shows the agents at work, an agent that needs you, the completed runs, and the stuck units." width="380">
+</p>
+
 ## Get started
 
 You need macOS, Node 24 or newer, and the tools in [Requirements](docs/CONFIGURATION.md#requirements).

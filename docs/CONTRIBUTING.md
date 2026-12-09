@@ -20,6 +20,12 @@ orca plugin test .
 orca plugin validate .
 ```
 
+The screenshot in the README comes from the `busy` scenario in `plugin/src/panel.check.ts`. That scenario holds placeholder data only. To make the screenshot again, hide the Orca window, then run this command in `plugin/`:
+
+```sh
+orca plugin shot . --panel landing-crew-inbox --scenario busy --theme dark --width 380 --out ../docs/images/panel.png
+```
+
 ## How the tests work
 
 `tests/helpers.ts` has the shared parts:
