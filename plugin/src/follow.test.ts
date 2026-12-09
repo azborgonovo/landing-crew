@@ -43,3 +43,12 @@ test('an agent status change outside the work folder runs nothing', async () => 
   assert.deepEqual(calls(), [])
   await worker.deactivate()
 })
+
+test('the follow request of the panel runs one follow-only tick', async () => {
+  const { clone, calls } = fakeClone()
+  const worker = await mountWorker(main, { host: mockHost({ settings: { clone, node: 'node' } }) })
+  assert.deepEqual(await worker.request('inbox.follow', undefined), { ok: true })
+  await pause(1000)
+  assert.deepEqual(calls(), ['tick --follow-only'])
+  await worker.deactivate()
+})

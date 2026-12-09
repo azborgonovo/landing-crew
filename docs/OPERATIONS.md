@@ -54,6 +54,8 @@ Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty
 
 The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
 
+Under the title, the panel shows when the engine last checked the sessions. "Check now" runs `landing-crew tick --follow-only` at once, and the panel reloads when the tick ends. If no tick checked the sessions for more than 10 minutes, the panel shows "The status is out of date". Then make sure that the clock job runs.
+
 The panel has two sections.
 
 "Dispatched agents" shows a card for each open session. A session stays in the list until landing-crew closes it. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, the other agents at work, and the finished runs. A card has these parts:

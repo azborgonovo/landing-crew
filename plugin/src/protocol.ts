@@ -51,6 +51,8 @@ export interface Status {
   decisions?: Card[]
   runs?: Run[]
   health?: { runtime_broken: string | null }
+  /** When the engine last followed the sessions, in a full tick or a follow-only tick. */
+  last_tick?: string | null
 }
 
 declare module 'orca' {
@@ -67,6 +69,8 @@ declare module 'orca' {
     'inbox.resume': { input: { unit: string }; output: { ok: boolean; error?: string } }
     /** Asks the engine to stop a run, through `landing-crew api stop`. */
     'inbox.stop': { input: { lease: string }; output: { ok: boolean; error?: string } }
+    /** Starts one follow-only tick. The panel reloads when the tick rewrites the projections. */
+    'inbox.follow': { output: { ok: boolean; error?: string } }
     /** Brings the Orca terminal of a run to the front. */
     'inbox.focus': { input: { handle: string }; output: { ok: boolean; error?: string } }
   }

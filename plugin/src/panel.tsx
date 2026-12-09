@@ -14,6 +14,8 @@ const confirmStop = atom<string | null>(null)
 
 /** A session that works longer than this gets a warning. */
 const LONG_RUN_MS = 90 * 60_000
+/** Two missed clock ticks: the status on the panel is then out of date. */
+const STALE_MS = 10 * 60_000
 
 async function refresh(): Promise<void> {
   try {
@@ -47,6 +49,7 @@ async function change(id: string, send: () => Promise<{ ok: boolean; error?: str
 const answer = (card: DecisionCard, option: string) =>
   change(card.id, () => plugin.request('inbox.answer', { id: card.id, option }), 'the answer was refused')
 const stop = (run: Run) => change(run.lease, () => plugin.request('inbox.stop', { lease: run.lease }), 'the stop was refused')
+const follow = () => change('follow', () => plugin.request('inbox.follow', undefined), 'the check was refused')
 const resume = (unit: Unit) => change(unit.id, () => plugin.request('inbox.resume', { unit: unit.id }), 'the resume was refused')
 
 async function openLink(url: string): Promise<void> {
@@ -191,12 +194,22 @@ export default function Panel() {
   const waiting = s?.decisions ?? []
   const stuck = units.filter(isStuck)
   const runs = [...(s?.runs ?? [])].sort((a: Run, b: Run) => badge(a).rank - badge(b).rank || Date.parse(a.started_at) - Date.parse(b.started_at))
+  const checked = s?.last_tick ? Date.parse(s.last_tick) : null
   return (
     <Stack gap="md">
       <Row justify="between">
         <Heading>Landing crew</Heading>
-        <IconButton icon="refresh" label="Refresh" onPress={refresh} />
+        <Row gap="xs" align="center">
+          <Button key="follow" size="sm" variant="ghost" disabled={read(busy) !== null} onPress={follow}>Check now</Button>
+          <IconButton icon="refresh" label="Refresh" onPress={refresh} />
+        </Row>
       </Row>
+      {checked ? <Text size="xs" muted>Sessions checked <RelativeTime at={checked} /></Text> : null}
+      {checked && Date.now() - checked > STALE_MS ? (
+        <Callout tone="warning" title="The status is out of date">
+          The engine did not check the sessions for more than 10 minutes. Make sure that the clock job runs, or press Check now.
+        </Callout>
+      ) : null}
       {problem ? <Callout tone="danger" title="landing-crew">{problem}</Callout> : null}
       {s?.health?.runtime_broken ? (
         <Callout tone="warning" title="Sessions do not start">{s.health.runtime_broken}</Callout>

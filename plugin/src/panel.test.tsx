@@ -165,3 +165,27 @@ test('the panel reads the status again when the worker says that it changed', as
   assert.ok(view.find({ text: 'Dispatched agents (4)' }))
   await view.unmount()
 })
+
+test('the panel shows when the engine last checked the sessions', async () => {
+  const fresh = { ...status, last_tick: new Date(Date.now() - 60_000).toISOString() }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => fresh } }) })
+  assert.ok(view.find({ text: /^Sessions checked/ }))
+  assert.equal(view.find({ type: 'Callout', label: 'The status is out of date' }), null)
+  await view.unmount()
+})
+
+test('a status that no tick checked for 10 minutes gets a warning', async () => {
+  const old = { ...status, last_tick: new Date(Date.now() - 11 * 60_000).toISOString() }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => old } }) })
+  assert.ok(view.find({ type: 'Callout', label: 'The status is out of date' }))
+  await view.unmount()
+})
+
+test('Check now asks the worker for a follow-only tick', async () => {
+  let follows = 0
+  const view = await mount(panel, { host: host({ 'inbox.follow': () => (follows++, { ok: true }) }) })
+  await view.press({ testId: 'follow' })
+  assert.equal(follows, 1)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

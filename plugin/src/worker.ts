@@ -173,6 +173,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: answer.ok, ...(typeof answer.error === 'string' ? { error: answer.error } : {}) }
   })
 
+  orca.panels.handle('inbox.follow', async () => {
+    await ready
+    const problem = folderProblem()
+    if (problem) return { ok: false, error: problem }
+    followNow()
+    return { ok: true }
+  })
+
   orca.panels.handle('inbox.focus', async ({ handle }) => {
     await ready
     const result = await focusSession(handle, orcaCommand)
