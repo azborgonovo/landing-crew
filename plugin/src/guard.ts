@@ -30,9 +30,9 @@ export function askReason(rule: string, call: string, allowCommand: string): str
 export const callHash = (tool: string, input: unknown): string =>
   createHash('sha256').update(`${tool}\n${JSON.stringify(input ?? null)}`).digest('hex').slice(0, 16)
 
-const workspacePath = (workspaceId: string | null): string => (workspaceId ?? '').split('::').pop() ?? ''
+export const workspacePath = (workspaceId: string | null): string => (workspaceId ?? '').split('::').pop() ?? ''
 
-const inScope = (path: string, scope: string[]): boolean =>
+export const inScope = (path: string, scope: string[]): boolean =>
   scope.some((root) => path === root || path.startsWith(`${root}/`) || path.startsWith(`${root}\\`))
 
 export function readSnapshot(file: string): unknown {

@@ -8,7 +8,7 @@ landing-crew has three parts:
 
 - **The engine** in `src/`. A clock runs it every 5 minutes as `landing-crew tick`. It holds all the logic, and it names no product.
 - **The adapters** in `adapters/`. Each adapter is a program that talks to one product, such as GitLab or Orca. The engine runs it with one JSON request on stdin, and reads one JSON answer on stdout. [PORTS.md](PORTS.md) gives each contract.
-- **The Orca plugin** in `plugin/`. It holds the guard and the Landing crew panel. It reads files that the engine writes, and it calls the engine through the `landing-crew api` command.
+- **The Orca plugin** in `plugin/`. It holds the guard and the Landing crew panel. It reads files that the engine writes, and it calls the engine through the `landing-crew api` command. When an agent in the work folder changes status, it runs `landing-crew tick --follow-only`, so the engine sees a waiting session at once.
 
 ## The modules of the engine
 

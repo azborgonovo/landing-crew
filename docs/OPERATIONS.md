@@ -43,7 +43,7 @@ To start it again, run `bin/landing-crew install`.
 
 The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it yourself. Do not let an agent load or approve it.
 
-1. Run `orca plugin install ~/code/landing-crew/plugin`. Orca shows what the plugin gets, and the command to run with `--approve <fingerprint>`.
+1. Run `orca plugin install ~/code/landing-crew/plugin`. Orca shows what the plugin gets, and the command to run with `--approve <fingerprint>`. The plugin reads the status of the agents (`agent:read`), so that the panel shows a session that waits for you at once.
 2. Read the list, then run that command.
 3. In the plugin configuration in Orca, set "landing-crew folder" to the full path of your clone, for example `~/code/landing-crew`. `landing-crew install` prints this path on its own line. Copy the path only, with no period at the end.
 4. If you use `LANDING_CREW_DATA`, set "Data folder" to the same folder.
@@ -52,7 +52,7 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
-The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. A tick runs every 5 minutes, so a session that starts to wait for you shows "Needs you" after the next tick. The refresh button reads the status at once.
+The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
 
 The panel has two sections.
 

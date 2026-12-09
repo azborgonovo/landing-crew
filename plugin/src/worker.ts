@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { decide, MAX_REASON, readSnapshot } from './guard.ts'
+import { decide, inScope, MAX_REASON, readSnapshot, workspacePath } from './guard.ts'
 import type { Status } from './protocol.ts'
 import { focusSession, openSessions } from './session.ts'
 import { watchFolder, type FolderWatch } from './watch.ts'
@@ -48,10 +48,40 @@ function run(args: string[]): Promise<{ ok: boolean; [key: string]: unknown }> {
   })
 }
 
+/** An agent changes status several times in a row, so the follow-only tick waits until the changes stop. */
+export const FOLLOW_DELAY_MS = 1500
+let following = false
+let followAgain = false
+let followTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Runs one follow-only tick at a time. A request during a tick runs one more tick after it. */
 function followNow(): void {
-  spawn(settings.node, [cli(), 'tick', '--follow-only'], {
+  if (following) {
+    followAgain = true
+    return
+  }
+  following = true
+  const child = spawn(settings.node, [cli(), 'tick', '--follow-only'], {
     env: { ...process.env, LANDING_CREW_DATA: dataDir() }, detached: true, stdio: 'ignore'
-  }).unref()
+  })
+  const done = () => {
+    following = false
+    if (followAgain) {
+      followAgain = false
+      followNow()
+    }
+  }
+  child.once('exit', done)
+  child.once('error', done)
+  child.unref()
+}
+
+function followSoon(): void {
+  if (followTimer) clearTimeout(followTimer)
+  followTimer = setTimeout(() => {
+    followTimer = null
+    if (!folderProblem()) followNow()
+  }, FOLLOW_DELAY_MS)
 }
 
 async function loadSettings(orca: OrcaWorkerApi): Promise<void> {
@@ -86,6 +116,7 @@ let projections: FolderWatch | null = null
 
 export function deactivate(): void {
   projections?.close()
+  if (followTimer) clearTimeout(followTimer)
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
@@ -104,6 +135,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (snapshot?.scope?.workspaces) knownScope = snapshot.scope.workspaces
     const decision = decide(event, snapshot, Date.now(), knownScope, allowCommand())
     return decision.deny ? { deny: decision.deny.slice(0, MAX_REASON) } : undefined
+  })
+
+  // The engine sees that a session waits or works again only when it follows the runs.
+  orca.events.on('agent.status.changed', async (event) => {
+    await ready
+    const snapshot = readSnapshot(join(dataDir(), 'state', 'guard-rules.json')) as { scope?: { workspaces?: string[] } } | null
+    const scope = snapshot?.scope?.workspaces ?? knownScope
+    if (scope && inScope(workspacePath(event.workspaceId), scope)) followSoon()
   })
 
   orca.panels.handle('inbox.status', async () => {

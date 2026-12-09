@@ -55,11 +55,19 @@
         "type": "string",
         "default": "orca"
       }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
     ]
   },
   "capabilities": [
     {
       "kind": "settings:own"
+    },
+    {
+      "kind": "agent:read"
     }
   ]
 }
