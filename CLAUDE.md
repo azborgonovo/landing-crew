@@ -17,12 +17,12 @@ landing-crew is a delivery controller. A clock runs `landing-crew tick` every 5 
 
 ## Orca plugin UI
 
-When you add or change a view in `plugin/`, follow the UI standards of Orca, so that the panel looks like a native part of the Orca sidebar.
+When you change a view in `plugin/`, follow the UI standards of Orca. The panel must look like a native part of the Orca sidebar.
 
 - Build the panel only from the components of the `orca` module, such as `List`, `ListItem`, `Badge`, `Collapsible`, `Callout`, and `EmptyState`. Do not add custom HTML, CSS, colors, or fonts.
 - Use the `Tone`, `IconName`, size, and gap values that Orca gives. Do not invent new values.
 - Show a list of items as `ListItem` rows, as the native Orca sidebar does. Use `Collapsible` for content that is secondary, and `Callout` for a warning or an error.
-- Before you write a new pattern, read the typings that `orca plugin types` writes to `plugin/.orca/types`, and use the component that Orca offers for that job.
+- Before you write a new pattern, read the typings in `plugin/.orca/types`. `orca plugin types` writes them. Use the component that Orca offers for the job.
 - Run `orca plugin check .` in `plugin/`. Then look at the panel with `orca plugin shot . --panel landing-crew-inbox --scenario busy --theme light`, and again with `--theme dark`.
 - Add a scenario to `plugin/src/panel.check.ts` for each new state of the panel.
 
