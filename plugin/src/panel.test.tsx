@@ -34,6 +34,24 @@ test('shows the dispatched agents and the stuck units, with no decisions section
   await view.unmount()
 })
 
+test('finished agents show in a Finished section that is collapsed by default', async () => {
+  const done = { ...status.runs[0], lease: 'l8', unit: 'u8', url: mr(8), status: 'finished', outcome: 'succeeded' }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => ({ ...status, runs: [...status.runs, done] }) } }) })
+  assert.ok(view.find({ text: 'Dispatched agents (3)' }))
+  assert.ok(view.find({ text: '1 at work' }))
+  assert.equal(view.find({ label: 'app!8 · rebase' }), null)
+  await view.toggle({ type: 'Collapsible', label: 'Finished (1)' })
+  assert.ok(view.find({ label: 'app!8 · rebase' }))
+  assert.ok(view.find({ type: 'Badge', text: 'Finished' }))
+  await view.unmount()
+})
+
+test('with no finished agent, the Finished section is hidden', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.equal(view.find({ type: 'Collapsible', label: /^Finished/ }), null)
+  await view.unmount()
+})
+
 test('with nothing stuck, the stuck units section is hidden', async () => {
   const calm = { ...status, decisions: [], units: [status.units[2]] }
   const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => calm } }) })

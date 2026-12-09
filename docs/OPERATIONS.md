@@ -58,13 +58,17 @@ Under the title, the panel shows how many agents and steps need you, how many ag
 
 The panel has two sections. Each row has buttons with an icon. Hold the pointer on a button to see its name.
 
-"Dispatched agents" shows a row for each open session. A session stays in the list until landing-crew closes it. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, the other agents at work, and the finished runs. A row has these parts:
+"Dispatched agents" shows a row for each open session that did not finish. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, and the other agents at work. A row has these parts:
 
-- A badge: "Needs you", "Failed", "State unknown", "Long run" (more than 90 minutes), "Working", or "Finished".
+- A badge: "Needs you", "Failed", "State unknown", "Long run" (more than 90 minutes), or "Working".
 - What the agent asks, if it needs you: one short line of what you must do, with the full question under "Details". If landing-crew has no short line, the row shows the question. You answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.
 - "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
+
+"Finished" shows the runs that finished, with the badge "Finished". The section is collapsed when the panel opens. A finished run stays in it until landing-crew closes its session.
+
+"State unknown" means that the last tick could not read the state of the session. `logs/landing-crew.log` gives the reason. The plugin puts the folder of its "Orca command" on the PATH of each landing-crew command that it starts, so that the Orca adapter finds `orca`.
 
 "Stuck units" shows the units that wait for you outside a session. The panel hides the section when no unit waits. These units show:
 

@@ -111,6 +111,7 @@ const look = (r: Run): Look =>
     : { label: 'Finished', tone: 'success', icon: 'check', rank: 5 }
 
 const needsYou = (r: Run): boolean => look(r).rank <= 2
+const isFinished = (r: Run): boolean => r.status === 'finished'
 
 function RunItem({ run }: { run: Run }) {
   const l = look(run)
@@ -217,7 +218,7 @@ function StuckItem({ unit }: { unit: Unit }) {
 
 function Summary({ runs, waiting, checked }: { runs: Run[]; waiting: number; checked: number | null }) {
   const attention = runs.filter(needsYou).length + waiting
-  const working = runs.length - runs.filter(needsYou).length
+  const working = runs.filter((r) => !needsYou(r)).length
   return (
     <Row gap="xs" align="center" wrap>
       {attention ? <Badge tone="danger">{`${attention} need${attention === 1 ? 's' : ''} you`}</Badge> : null}
@@ -235,7 +236,9 @@ export default function Panel() {
   const units = s?.units ?? []
   const waiting = s?.decisions ?? []
   const stuck = units.filter(isStuck)
-  const runs = [...(s?.runs ?? [])].sort((a: Run, b: Run) => look(a).rank - look(b).rank || Date.parse(a.started_at) - Date.parse(b.started_at))
+  const sorted = [...(s?.runs ?? [])].sort((a: Run, b: Run) => look(a).rank - look(b).rank || Date.parse(a.started_at) - Date.parse(b.started_at))
+  const runs = sorted.filter((r: Run) => !isFinished(r))
+  const finished = sorted.filter(isFinished)
   const checked = s?.last_tick ? Date.parse(s.last_tick) : null
   return (
     <Stack gap="md">
@@ -275,6 +278,11 @@ export default function Panel() {
             {runs.length ? <List label="Dispatched agents">{runs.map((r: Run) => <RunItem run={r} />)}</List>
               : <EmptyState title="No agents at work" description="An agent shows here when landing-crew starts a session." icon="bot" />}
           </Stack>
+          {finished.length ? (
+            <Collapsible key="finished" title={`Finished (${finished.length})`}>
+              <List label="Finished agents">{finished.map((r: Run) => <RunItem run={r} />)}</List>
+            </Collapsible>
+          ) : null}
           {waiting.length + stuck.length ? (
             <Stack gap="xs">
               <Heading level={3}>{`Stuck units (${waiting.length + stuck.length})`}</Heading>
