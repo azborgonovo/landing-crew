@@ -66,7 +66,8 @@ async function openSession(handle: string): Promise<void> {
   }
 }
 
-export function setup(_ctx: PanelContext): void {
+export function setup(ctx: PanelContext): void {
+  ctx.subscriptions.push(plugin.on('inbox.changed', () => void refresh()))
   void refresh()
 }
 

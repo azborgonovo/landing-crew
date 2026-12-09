@@ -154,3 +154,14 @@ test('a held-back, paused unit shows the reason, its work item and resume', asyn
   assert.deepEqual(resumed, [{ unit: 'u6' }])
   await view.unmount()
 })
+
+test('the panel reads the status again when the worker says that it changed', async () => {
+  let reads = 0
+  const later = { ...status, runs: [...status.runs, { ...status.runs[0], lease: 'l9', unit: 'u9', url: mr(9) }] }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => (reads++ === 0 ? status : later) } }) })
+  assert.ok(view.find({ text: 'Dispatched agents (3)' }))
+  await view.post('inbox.changed', {})
+  await view.settled()
+  assert.ok(view.find({ text: 'Dispatched agents (4)' }))
+  await view.unmount()
+})

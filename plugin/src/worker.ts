@@ -9,6 +9,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { decide, readSnapshot } from './guard.ts'
 import type { Status } from './protocol.ts'
 import { focusSession, openSessions } from './session.ts'
+import { watchFolder, type FolderWatch } from './watch.ts'
 
 const CLONE = fileURLToPath(new URL('../../', import.meta.url))
 const settings = { clone: '', dataDir: '', node: 'node', orca: 'orca' }
@@ -81,10 +82,21 @@ function orcaCommand(args: string[]): Promise<{ ok?: boolean; result?: unknown; 
   })
 }
 
+let projections: FolderWatch | null = null
+
+export function deactivate(): void {
+  projections?.close()
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
+  // The engine rewrites its projections on each tick and after each API write, so the open panels reload then.
+  const watchProjections = () => {
+    projections?.close()
+    projections = watchFolder(join(dataDir(), 'state', 'projections'), () => orca.panels.post('inbox.changed', {}))
+  }
   // A settings read that fails keeps the defaults, so the hook still decides.
-  const ready = loadSettings(orca).catch(() => undefined)
-  orca.settings.onDidChange(() => void loadSettings(orca).catch(() => undefined))
+  const ready = loadSettings(orca).catch(() => undefined).then(watchProjections)
+  orca.settings.onDidChange(() => void loadSettings(orca).catch(() => undefined).then(watchProjections))
 
   orca.hooks.on('agent.tool.before', async (event) => {
     await ready

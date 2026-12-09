@@ -54,6 +54,10 @@ export interface Status {
 }
 
 declare module 'orca' {
+  interface PluginPanelEvents {
+    /** The engine status changed: a tick ran, or the engine took an answer, a stop or a retry. */
+    'inbox.changed': Record<string, never>
+  }
   interface PluginRequests {
     /** The engine status, from `landing-crew api status`. */
     'inbox.status': { output: Status }

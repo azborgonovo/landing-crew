@@ -52,6 +52,8 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
+The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. A tick runs every 5 minutes, so a session that starts to wait for you shows "Needs you" after the next tick. The refresh button reads the status at once.
+
 The panel has two sections.
 
 "Dispatched agents" shows a card for each open session. A session stays in the list until landing-crew closes it. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, the other agents at work, and the finished runs. A card has these parts:
