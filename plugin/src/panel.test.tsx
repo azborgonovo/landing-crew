@@ -43,7 +43,7 @@ test('with nothing stuck, the stuck units section is hidden', async () => {
 
 test('the agent that needs you comes first, with its question', async () => {
   const view = await mount(panel, { host: host() })
-  const titles = view.findAll({ type: 'Card' }).map((c) => c.label).filter((l) => l?.includes(' · ') && !l.includes('waits to start'))
+  const titles = view.findAll({ type: 'ListItem' }).map((c) => c.label).filter((l) => l?.includes(' · ') && !l.includes('waits to start'))
   assert.deepEqual(titles, ['app!2 · fix-ci', 'PROJ-7 · triage', 'app!4 · rebase'])
   assert.ok(view.find({ type: 'Badge', text: 'Needs you' }))
   assert.ok(view.find({ text: 'Push the fix to the MR branch?' }))
@@ -169,7 +169,7 @@ test('the panel reads the status again when the worker says that it changed', as
 test('the panel shows when the engine last checked the sessions', async () => {
   const fresh = { ...status, last_tick: new Date(Date.now() - 60_000).toISOString() }
   const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => fresh } }) })
-  assert.ok(view.find({ text: /^Sessions checked/ }))
+  assert.ok(view.find({ text: /· sessions checked 1m ago$/ }))
   assert.equal(view.find({ type: 'Callout', label: 'The status is out of date' }), null)
   await view.unmount()
 })
@@ -187,5 +187,27 @@ test('Check now asks the worker for a follow-only tick', async () => {
   await view.press({ testId: 'follow' })
   assert.equal(follows, 1)
   assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('the header counts the agents and steps that need you, and the agents at work', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.ok(view.find({ type: 'Badge', text: '3 need you' }))
+  assert.ok(view.find({ text: '1 at work' }))
+  await view.unmount()
+})
+
+test('with nothing that needs you, the header shows no badge', async () => {
+  const calm = { ...status, decisions: [], runs: [status.runs[0]] }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => calm } }) })
+  assert.equal(view.find({ type: 'Badge', text: /need/ }), null)
+  await view.unmount()
+})
+
+test('dismiss hides an error', async () => {
+  const view = await mount(panel, { host: host({ 'inbox.answer': () => ({ ok: false, error: 'no open decision c1' }) }) })
+  await view.press({ type: 'Button', text: 'Skip' })
+  await view.press({ testId: 'dismiss-error' })
+  assert.equal(view.find({ text: /no open decision c1/ }), null)
   await view.unmount()
 })

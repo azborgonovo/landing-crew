@@ -54,17 +54,17 @@ Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty
 
 The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
 
-Under the title, the panel shows when the engine last checked the sessions. "Check now" runs `landing-crew tick --follow-only` at once, and the panel reloads when the tick ends. If no tick checked the sessions for more than 10 minutes, the panel shows "The status is out of date". Then make sure that the clock job runs.
+Under the title, the panel shows how many agents and steps need you, how many agents are at work, and when the engine last checked the sessions. "Check now" runs `landing-crew tick --follow-only` at once, and the panel reloads when the tick ends. If no tick checked the sessions for more than 10 minutes, the panel shows "The status is out of date". Then make sure that the clock job runs.
 
-The panel has two sections.
+The panel has two sections. Each row has buttons with an icon. Hold the pointer on a button to see its name.
 
-"Dispatched agents" shows a card for each open session. A session stays in the list until landing-crew closes it. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, the other agents at work, and the finished runs. A card has these parts:
+"Dispatched agents" shows a row for each open session. A session stays in the list until landing-crew closes it. The agents that need you come first, then the failed runs, the agents in an unknown state, the long runs, the other agents at work, and the finished runs. A row has these parts:
 
 - A badge: "Needs you", "Failed", "State unknown", "Long run" (more than 90 minutes), "Working", or "Finished".
 - The question of the agent, if it needs you. You answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.
-- "Stop". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
+- "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
 
 "Stuck units" shows the units that wait for you outside a session. The panel hides the section when no unit waits. These units show:
 

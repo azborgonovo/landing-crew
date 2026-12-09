@@ -2,12 +2,13 @@
 // It reads only through the landing-crew Engine API, which serves snapshots, so it opens with no
 // wait on GitLab or Jira. You answer a session in the session itself, so the panel has no answers for runs.
 import {
-  atom, Badge, Button, Callout, Card, EmptyState, Heading, IconButton, Link, plugin, read,
-  RelativeTime, Row, set, shell, Stack, Text, type PanelContext
+  atom, Badge, Button, Callout, EmptyState, Heading, IconButton, List, ListItem, plugin, read,
+  RelativeTime, Row, set, shell, Skeleton, Spinner, Stack, Text, type IconName, type PanelContext, type Tone
 } from 'orca'
 import type { Card as DecisionCard, Run, Status, Unit } from './protocol.ts'
 
 const status = atom<Status | null>(null)
+const loading = atom(false)
 const error = atom<string | null>(null)
 const busy = atom<string | null>(null)
 const confirmStop = atom<string | null>(null)
@@ -18,6 +19,8 @@ const LONG_RUN_MS = 90 * 60_000
 const STALE_MS = 10 * 60_000
 
 async function refresh(): Promise<void> {
+  if (read(loading)) return
+  set(loading, true)
   try {
     const answer = await plugin.request('inbox.status', undefined, { timeoutMs: 60_000 })
     if (answer.ok) {
@@ -28,6 +31,8 @@ async function refresh(): Promise<void> {
     }
   } catch (err) {
     set(error, (err as Error).message)
+  } finally {
+    set(loading, false)
   }
 }
 
@@ -81,109 +86,140 @@ const target = (url: string | null, fallback: string): string => {
   return mr ? `${mr[1]}!${mr[2]}` : (url?.split('/').pop() ?? fallback)
 }
 
-/** The links to the merge request and to the work item, each once. */
+/** The buttons to the merge request and to the work item, each once. */
 function Links({ id, mr, item }: { id: string; mr: string | null; item: string | null }) {
   const mrUrl = mr && isMergeRequest(mr) ? mr : null
   const work = item ?? (mr && !mrUrl ? mr : null)
   return (
-    <Row gap="sm" align="center">
-      {mrUrl ? <Link key={`mr-${id}`} onPress={() => openLink(mrUrl)}>Open MR</Link> : null}
-      {work ? <Link key={`item-${id}`} onPress={() => openLink(work)}>Open work item</Link> : null}
+    <Row gap="none" align="center">
+      {mrUrl ? <IconButton key={`mr-${id}`} icon="branch" label="Open MR" variant="ghost" size="sm" onPress={() => openLink(mrUrl)} /> : null}
+      {work ? <IconButton key={`item-${id}`} icon="open-external" label="Open work item" variant="ghost" size="sm" onPress={() => openLink(work)} /> : null}
     </Row>
   )
 }
 
 const isLong = (r: Run): boolean => r.status === 'working' && Date.now() - Date.parse(r.started_at) > LONG_RUN_MS
 
-const badge = (r: Run): { label: string; tone: 'neutral' | 'accent' | 'success' | 'warning' | 'danger'; rank: number } =>
-  r.status === 'needs_input' ? { label: 'Needs you', tone: 'danger', rank: 0 }
-    : r.status === 'failed' ? { label: 'Failed', tone: 'danger', rank: 1 }
-    : r.status === 'unknown' ? { label: 'State unknown', tone: 'warning', rank: 2 }
-    : isLong(r) ? { label: 'Long run', tone: 'warning', rank: 3 }
-    : r.status === 'working' ? { label: 'Working', tone: 'accent', rank: 4 }
-    : { label: 'Finished', tone: 'success', rank: 5 }
+type Look = { label: string; tone: Tone; icon: IconName; rank: number }
 
-function RunCard({ run }: { run: Run }) {
-  const b = badge(run)
+const look = (r: Run): Look =>
+  r.status === 'needs_input' ? { label: 'Needs you', tone: 'danger', icon: 'bell', rank: 0 }
+    : r.status === 'failed' ? { label: 'Failed', tone: 'danger', icon: 'error', rank: 1 }
+    : r.status === 'unknown' ? { label: 'State unknown', tone: 'warning', icon: 'warning', rank: 2 }
+    : isLong(r) ? { label: 'Long run', tone: 'warning', icon: 'activity', rank: 3 }
+    : r.status === 'working' ? { label: 'Working', tone: 'neutral', icon: 'agent', rank: 4 }
+    : { label: 'Finished', tone: 'success', icon: 'check', rank: 5 }
+
+const needsYou = (r: Run): boolean => look(r).rank <= 2
+
+function RunItem({ run }: { run: Run }) {
+  const l = look(run)
   const confirming = read(confirmStop) === run.lease
   return (
-    <Card title={`${target(run.url, run.unit)} · ${run.kinds.join(' + ')}`}>
+    <ListItem icon={l.icon} title={`${target(run.url, run.unit)} · ${run.kinds.join(' + ')}`}>
       <Stack gap="xs">
-        <Row gap="xs" align="center" wrap>
-          <Badge tone={b.tone}>{b.label}</Badge>
-          <Text size="xs" muted>Started <RelativeTime at={Date.parse(run.started_at)} /></Text>
+        <Row gap="xs" align="center" justify="between">
+          <Row gap="xs" align="center">
+            <Badge tone={l.tone}>{l.label}</Badge>
+            <Text size="xs" muted><RelativeTime at={Date.parse(run.started_at)} format="short" /></Text>
+          </Row>
+          {confirming ? null : (
+            <Row gap="none" align="center">
+              {run.handle && run.session_open !== false ? (
+                <IconButton key={`session-${run.lease}`} icon="terminal" label="Open session" variant="ghost" size="sm" onPress={() => openSession(run.handle)} />
+              ) : null}
+              <Links id={run.lease} mr={run.url} item={run.item_url} />
+              <IconButton key={`stop-${run.lease}`} icon="stop" label="Stop agent" variant="ghost" size="sm" onPress={() => set(confirmStop, run.lease)} />
+            </Row>
+          )}
         </Row>
         {run.question ? <Text size="sm">{run.question.slice(0, 300)}</Text> : null}
         {run.reason ? <Text size="xs" muted>{run.reason}</Text> : null}
         {confirming ? (
-          <Row gap="xs" align="center" wrap>
+          <Row gap="xs" align="center" justify="between" wrap>
             <Text size="xs">Stop this agent? Landing crew closes its session.</Text>
-            <Button key={`confirm-stop-${run.lease}`} size="sm" tone="danger" disabled={read(busy) !== null} onPress={() => stop(run)}>Stop</Button>
-            <Button key={`keep-${run.lease}`} size="sm" variant="ghost" onPress={() => set(confirmStop, null)}>Keep</Button>
+            <Row gap="xs" align="center">
+              <Button key={`keep-${run.lease}`} size="sm" variant="ghost" onPress={() => set(confirmStop, null)}>Cancel</Button>
+              <Button key={`confirm-stop-${run.lease}`} size="sm" tone="danger" disabled={read(busy) !== null} onPress={() => stop(run)}>Stop</Button>
+            </Row>
           </Row>
-        ) : (
-          <Row gap="sm" align="center" wrap>
-            {run.handle && run.session_open !== false ? <Link key={`session-${run.lease}`} onPress={() => openSession(run.handle)}>Open session</Link> : null}
-            <Links id={run.lease} mr={run.url} item={run.item_url} />
-            <Button key={`stop-${run.lease}`} size="sm" variant="ghost" tone="danger" onPress={() => set(confirmStop, run.lease)}>Stop</Button>
-          </Row>
-        )}
+        ) : null}
       </Stack>
-    </Card>
+    </ListItem>
   )
 }
 
 const OPTION_LABEL: Record<string, string> = { run: 'Start', skip: 'Skip' }
 
 /** A step of class 5 or higher: it starts only after you say so, so it has no session yet. */
-function WaitCard({ card, unit }: { card: DecisionCard; unit: Unit | undefined }) {
+function WaitItem({ card, unit }: { card: DecisionCard; unit: Unit | undefined }) {
   return (
-    <Card title={`${target(card.url, card.unit)} · waits to start`}>
+    <ListItem icon="pause" title={`${target(card.url, card.unit)} · waits to start`}>
       <Stack gap="xs">
         <Text size="sm">{card.question}</Text>
         <Text size="xs" muted>
           {`${OPTION_LABEL[card.default] ?? card.default} by default, `}<RelativeTime at={Date.parse(card.expires_at)} />. If wrong: {card.cost_if_wrong}
         </Text>
-        <Row gap="sm" align="center" wrap>
-          {card.options.map((option) => (
-            <Button
-              size="sm"
-              variant={option === card.default ? 'outline' : 'solid'}
-              disabled={read(busy) !== null}
-              onPress={() => answer(card, option)}
-            >
-              {OPTION_LABEL[option] ?? option}
-            </Button>
-          ))}
+        <Row gap="xs" align="center" justify="between">
+          <Row gap="xs" align="center">
+            {card.options.map((option) => (
+              <Button
+                size="sm"
+                variant={option === card.default ? 'outline' : 'solid'}
+                tone={option === card.default ? 'neutral' : 'accent'}
+                disabled={read(busy) !== null}
+                onPress={() => answer(card, option)}
+              >
+                {OPTION_LABEL[option] ?? option}
+              </Button>
+            ))}
+          </Row>
           <Links id={card.id} mr={card.url} item={unit?.item_url ?? null} />
         </Row>
       </Stack>
-    </Card>
+    </ListItem>
   )
 }
 
 const isStuck = (u: Unit): boolean => !!u.stuck_since || !!u.blocked || u.state === 'REGRESSED' || u.paused
 
-function StuckCard({ unit }: { unit: Unit }) {
+function StuckItem({ unit }: { unit: Unit }) {
   const since = unit.blocked?.since ?? unit.stuck_since
   const note = [unit.mark, unit.paused ? 'paused' : null, unit.blocked?.reason ?? null].filter(Boolean).join(' · ')
   const mr = unit.urls.find(isMergeRequest) ?? null
+  const regressed = unit.state === 'REGRESSED'
   return (
-    <Card title={target(mr ?? unit.item_url, unit.id)}>
+    <ListItem icon={regressed ? 'error' : unit.paused ? 'pause' : 'warning'} title={target(mr ?? unit.item_url, unit.id)}>
       <Stack gap="xs">
-        <Row gap="xs" align="center" wrap>
-          <Badge tone={unit.state === 'REGRESSED' ? 'danger' : 'warning'}>{unit.state}</Badge>
-          {since ? <Text size="xs" muted>Stuck since <RelativeTime at={Date.parse(since)} /></Text> : null}
+        <Row gap="xs" align="center" justify="between">
+          <Row gap="xs" align="center">
+            <Badge tone={regressed ? 'danger' : 'warning'}>{unit.state}</Badge>
+            {since ? <Text size="xs" muted>Stuck <RelativeTime at={Date.parse(since)} format="short" /></Text> : null}
+          </Row>
+          <Row gap="none" align="center">
+            {unit.paused ? (
+              <IconButton key={`resume-${unit.id}`} icon="play" label="Resume" variant="ghost" size="sm" disabled={read(busy) !== null} onPress={() => resume(unit)} />
+            ) : null}
+            <Links id={unit.id} mr={mr} item={unit.item_url} />
+          </Row>
         </Row>
         {note ? <Text size="xs" muted>{note}</Text> : null}
-        <Row gap="sm" align="center" wrap>
-          <Links id={unit.id} mr={mr} item={unit.item_url} />
-          {unit.paused ? (
-            <Button key={`resume-${unit.id}`} size="sm" variant="ghost" disabled={read(busy) !== null} onPress={() => resume(unit)}>Resume</Button>
-          ) : null}
-        </Row>
       </Stack>
-    </Card>
+    </ListItem>
+  )
+}
+
+function Summary({ runs, waiting, checked }: { runs: Run[]; waiting: number; checked: number | null }) {
+  const attention = runs.filter(needsYou).length + waiting
+  const working = runs.length - runs.filter(needsYou).length
+  return (
+    <Row gap="xs" align="center" wrap>
+      {attention ? <Badge tone="danger">{`${attention} need${attention === 1 ? 's' : ''} you`}</Badge> : null}
+      <Text size="xs" muted>
+        {`${working} at work`}
+        {checked ? <> · sessions checked <RelativeTime at={checked} format="short" /></> : null}
+      </Text>
+    </Row>
   )
 }
 
@@ -193,40 +229,57 @@ export default function Panel() {
   const units = s?.units ?? []
   const waiting = s?.decisions ?? []
   const stuck = units.filter(isStuck)
-  const runs = [...(s?.runs ?? [])].sort((a: Run, b: Run) => badge(a).rank - badge(b).rank || Date.parse(a.started_at) - Date.parse(b.started_at))
+  const runs = [...(s?.runs ?? [])].sort((a: Run, b: Run) => look(a).rank - look(b).rank || Date.parse(a.started_at) - Date.parse(b.started_at))
   const checked = s?.last_tick ? Date.parse(s.last_tick) : null
   return (
     <Stack gap="md">
-      <Row justify="between">
-        <Heading>Landing crew</Heading>
-        <Row gap="xs" align="center">
-          <Button key="follow" size="sm" variant="ghost" disabled={read(busy) !== null} onPress={follow}>Check now</Button>
-          <IconButton icon="refresh" label="Refresh" onPress={refresh} />
+      <Stack gap="xs">
+        <Row justify="between" align="center">
+          <Heading>Landing crew</Heading>
+          <Row gap="xs" align="center">
+            <Button key="follow" size="sm" variant="ghost" disabled={read(busy) !== null} onPress={follow}>Check now</Button>
+            {read(loading) ? <Spinner label="Reading the engine status" labelHidden />
+              : <IconButton icon="refresh" label="Refresh" variant="ghost" size="sm" onPress={refresh} />}
+          </Row>
         </Row>
-      </Row>
-      {checked ? <Text size="xs" muted>Sessions checked <RelativeTime at={checked} /></Text> : null}
+        {s ? <Summary runs={runs} waiting={waiting.length} checked={checked} /> : null}
+      </Stack>
       {checked && Date.now() - checked > STALE_MS ? (
-        <Callout tone="warning" title="The status is out of date">
+        <Callout tone="warning" icon="warning" title="The status is out of date">
           The engine did not check the sessions for more than 10 minutes. Make sure that the clock job runs, or press Check now.
         </Callout>
       ) : null}
-      {problem ? <Callout tone="danger" title="landing-crew">{problem}</Callout> : null}
-      {s?.health?.runtime_broken ? (
-        <Callout tone="warning" title="Sessions do not start">{s.health.runtime_broken}</Callout>
-      ) : null}
-      <Heading level={3}>{`Dispatched agents (${runs.length})`}</Heading>
-      {runs.length ? <Stack gap="sm">{runs.map((r: Run) => <RunCard run={r} />)}</Stack>
-        : <EmptyState title="No agents at work" icon="bot" />}
-      {waiting.length + stuck.length ? (
-        <>
-          <Heading level={3}>{`Stuck units (${waiting.length + stuck.length})`}</Heading>
-          <Stack gap="sm">
-            {waiting.map((card: DecisionCard) => <WaitCard card={card} unit={units.find((u: Unit) => u.id === card.unit)} />)}
-            {stuck.map((u: Unit) => <StuckCard unit={u} />)}
+      {problem ? (
+        <Callout tone="danger" icon="error" title="landing-crew">
+          <Stack gap="xs">
+            <Text size="sm">{problem}</Text>
+            <Row gap="xs">
+              <Button key="dismiss-error" size="sm" variant="ghost" onPress={() => set(error, null)}>Dismiss</Button>
+            </Row>
           </Stack>
-        </>
+        </Callout>
       ) : null}
-      {s ? null : <Text muted size="xs">Loading the engine status…</Text>}
+      {s?.health?.runtime_broken ? (
+        <Callout tone="warning" icon="warning" title="Sessions do not start">{s.health.runtime_broken}</Callout>
+      ) : null}
+      {s ? (
+        <>
+          <Stack gap="xs">
+            <Heading level={3}>{`Dispatched agents (${runs.length})`}</Heading>
+            {runs.length ? <List label="Dispatched agents">{runs.map((r: Run) => <RunItem run={r} />)}</List>
+              : <EmptyState title="No agents at work" description="An agent shows here when landing-crew starts a session." icon="bot" />}
+          </Stack>
+          {waiting.length + stuck.length ? (
+            <Stack gap="xs">
+              <Heading level={3}>{`Stuck units (${waiting.length + stuck.length})`}</Heading>
+              <List label="Stuck units">
+                {waiting.map((card: DecisionCard) => <WaitItem card={card} unit={units.find((u: Unit) => u.id === card.unit)} />)}
+                {stuck.map((u: Unit) => <StuckItem unit={u} />)}
+              </List>
+            </Stack>
+          ) : null}
+        </>
+      ) : problem ? null : <Skeleton lines={4} label="Loading the engine status" />}
     </Stack>
   )
 }
