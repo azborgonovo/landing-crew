@@ -40,7 +40,7 @@ test('finished agents show under a Finished heading, hidden until you expand the
   assert.ok(view.find({ text: 'Dispatched agents (3)' }))
   assert.ok(view.find({ text: '1 at work' }))
   assert.equal(view.find({ label: 'app!8 · rebase' }), null)
-  assert.ok(view.find({ text: 'Completed missions (1)' }))
+  assert.ok(view.find({ text: 'Completed (1)' }))
   await view.press({ testId: 'toggle-finished' })
   assert.ok(view.find({ label: 'app!8 · rebase' }))
   assert.ok(view.find({ type: 'Badge', text: 'Completed' }))
@@ -51,7 +51,7 @@ test('finished agents show under a Finished heading, hidden until you expand the
 
 test('with no finished agent, the Finished section is hidden', async () => {
   const view = await mount(panel, { host: host() })
-  assert.equal(view.find({ text: /^Completed missions \(/ }), null)
+  assert.equal(view.find({ text: /^Completed \(/ }), null)
   assert.equal(view.find({ testId: 'toggle-finished' }), null)
   await view.unmount()
 })

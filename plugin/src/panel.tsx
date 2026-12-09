@@ -282,17 +282,17 @@ export default function Panel() {
           {finished.length ? (
             <Stack gap="xs">
               <Row justify="between" align="center">
-                <Heading level={3}>{`Completed missions (${finished.length})`}</Heading>
+                <Heading level={3}>{`Completed (${finished.length})`}</Heading>
                 <IconButton
                   key="toggle-finished"
                   icon={read(showFinished) ? 'collapse' : 'expand'}
-                  label={read(showFinished) ? 'Hide completed missions' : 'Show completed missions'}
+                  label={read(showFinished) ? 'Hide completed runs' : 'Show completed runs'}
                   variant="ghost"
                   size="sm"
                   onPress={() => set(showFinished, !read(showFinished))}
                 />
               </Row>
-              {read(showFinished) ? <List label="Completed missions">{finished.map((r: Run) => <RunItem run={r} />)}</List> : null}
+              {read(showFinished) ? <List label="Completed">{finished.map((r: Run) => <RunItem run={r} />)}</List> : null}
             </Stack>
           ) : null}
           {waiting.length + stuck.length ? (
