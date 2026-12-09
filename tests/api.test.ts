@@ -124,6 +124,15 @@ describe('Engine API behavior tests', () => {
     assert.match((await callApi(inReview, 'retry', { unit: c.ref }) as { error: string }).error, /is at IN_REVIEW/)
   })
 
+  test('status lists every unit with all, and only the active units without it', async () => {
+    const quiet = change({ n: 2 })
+    const store = await storeWith([recv('change.opened', { change: c }), recv('change.closed', { change: quiet })])
+    const ids = async (args: Record<string, unknown>) =>
+      ((await callApi(store, 'status', args)) as unknown as { units: { id: string }[] }).units.map((u) => u.id).sort()
+    assert.deepEqual(await ids({}), [c.ref])
+    assert.deepEqual(await ids({ all: true }), [c.ref, quiet.ref].sort())
+  })
+
   test('no_adapter_calls', async () => {
     const store = await storeWith([])
     const before = process.env.PATH

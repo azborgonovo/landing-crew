@@ -45,7 +45,7 @@ export async function callApi(store: Store, call: string, args: Record<string, u
       const units = store.projection<UnitView[]>(PROJECTIONS.units)
       return {
         ok: true,
-        units: units.filter(active),
+        units: args.all ? units : units.filter(active),
         decisions: store.projection<DecisionCard[]>(PROJECTIONS.cards),
         runs: runsWithItems(store.projection<RunView[]>(PROJECTIONS.runs), units),
         health: store.projection<Health>(PROJECTIONS.health),

@@ -165,7 +165,7 @@ The panel and the CLI call the Engine API through `landing-crew api <call> [json
 
 | Call | Arguments | Answer |
 |---|---|---|
-| `status` | none | `units`, `decisions`, `runs`, `health`, `last_tick`. Each run also has `item_url`, the work item of its unit. |
+| `status` | `all` | `units`, `decisions`, `runs`, `health`, `last_tick`. Each run also has `item_url`, the work item of its unit. With `all`, `units` holds every unit, and not only the active ones. |
 | `list_units` | `all` | `units` |
 | `list_decisions` | none | `decisions` |
 | `list_runs` | none | `runs` |
