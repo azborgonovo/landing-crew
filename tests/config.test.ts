@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
 import { configErrors, loadConfig, toolPathFile, withToolPath } from '../src/config/index.ts'
 import { tempDir } from './helpers.ts'
@@ -9,8 +9,9 @@ describe('Configuration unit tests', () => {
   test('a command puts the saved tool folders that its PATH lacks in front', () => {
     const dir = tempDir()
     mkdirSync(dirname(toolPathFile(dir)), { recursive: true })
-    writeFileSync(toolPathFile(dir), JSON.stringify({ path: '/tools/claude:/usr/bin' }))
-    assert.equal(withToolPath('/usr/bin:/bin', dir), '/tools/claude:/usr/bin:/bin')
+    const paths = (...dirs: string[]) => dirs.join(delimiter)
+    writeFileSync(toolPathFile(dir), JSON.stringify({ path: paths('/tools/claude', '/usr/bin') }))
+    assert.equal(withToolPath(paths('/usr/bin', '/bin'), dir), paths('/tools/claude', '/usr/bin', '/bin'))
   })
 
   test('without saved tool folders, the PATH stays as it is', () => {
