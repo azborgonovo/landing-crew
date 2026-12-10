@@ -21,21 +21,19 @@ You need these tools on the `PATH`:
 - `claude`, to tell a finished run from a run that waits for you. With `outcome.pattern` set, you do not need it.
 - `twg`, for the triage step only. `twg` must be logged in.
 
-`landing-crew install` saves the folder of each tool in `state/meta/tool-path.json`. Each landing-crew command puts these folders on its `PATH`. So a command that the Orca plugin starts finds the same tools as the clock job. After you move a tool, run `landing-crew install` again.
-
 To find problems with the tools, the logins, the runtime, and the configuration, run `bin/landing-crew install --check`. It changes nothing.
 
+`landing-crew install` saves the folder of each tool in `state/meta/tool-path.json`. Each landing-crew command puts these folders on its `PATH`. So a command that the Orca plugin starts finds the same tools as the clock job. After you move a tool, run `landing-crew install` again.
+
 ## The configuration files
+
+To start, copy `landing-crew.local.example.json` to `landing-crew.local.json`. If the configuration has an error, a tick does nothing. `landing-crew install --check` shows each error.
 
 The defaults are in `src/config/defaults.ts`. Do not change them for your own use.
 
 Put your own values in `landing-crew.local.json` in the data folder. Git ignores this file. Each key in it replaces the default. An object merges key by key, and every other value replaces the default.
 
 The data folder is the clone. To use another folder, set the environment variable `LANDING_CREW_DATA`. The tests do this.
-
-To start, copy `landing-crew.local.example.json`.
-
-If the configuration has an error, a tick does nothing. `landing-crew install --check` shows each error.
 
 ## Keys
 
@@ -120,16 +118,14 @@ To make a step ask you each time, set its start level to `propose`. To let a ste
 
 ### Outcome of a session
 
-Each session runs as a plain agent, so it reports no outcome. landing-crew reads the end of its terminal to tell a finished session from a session that waits for you. The `claude -p` call reads the last message of the agent from the saved Claude session, and reads the terminal only when it finds no saved session. The tool output on the terminal above a finished report can look like an open problem to the model.
-
-The model sometimes calls a finished report a question. If it answers INPUT, the adapter asks a second time. If the model answers DONE, or answers INPUT two times, landing-crew keeps the verdict for that message and that prompt. A change to the prompt file makes the model read the message again. In all other cases, the session waits for you, and the next poll asks again. A failed call counts as INPUT for that poll.
+Each session runs as a plain agent, so it reports no outcome. These keys select how landing-crew tells a finished session from a session that waits for you. [PORTS.md](PORTS.md#agentruntime) tells how the Orca adapter uses them.
 
 | Key | Default | Meaning |
 |---|---|---|
 | `outcome.pattern` | empty | A regular expression. Its first group captures `done`, `needs-input`, or `failed`. Empty uses a `claude -p` call. |
 | `outcome.model` | `haiku` | The model of the `claude -p` call. |
 | `outcome.promptFile` | `outcome-prompt.txt` | The system prompt of the `claude -p` call. |
-| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of a second `claude -p` call. It reads the task of a session that waits for you and its last messages. It writes two short sentences without links, at most 160 characters, for the panel and the notification: where the work stands, and what the session waits for. Empty turns the call off. |
+| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of the call that writes a two-sentence summary of a session that waits for you, for the panel and the notification. Empty turns the call off. |
 
 ### Adapters
 

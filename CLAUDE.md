@@ -6,8 +6,8 @@ landing-crew is a delivery controller. A clock runs `landing-crew tick` every 5 
 
 - Run `npm test` after each change. All tests must pass. Run `npm run typecheck` before you commit.
 - Add a test for each change in behavior. See `docs/CONTRIBUTING.md`.
-- Keep the module boundaries in `docs/ARCHITECTURE.md`. A module in `src/` imports another module only through its `index.ts`. `tests/boundaries.test.ts` enforces this.
-- Keep every product call in an adapter in `adapters/`. The engine never names Orca, GitLab, Jira or macOS. It talks to an adapter through JSON on stdin and stdout.
+- A module in `src/` imports another module only through its `index.ts`. `tests/boundaries.test.ts` enforces this.
+- Keep every product call in an adapter in `adapters/`. The engine never names Orca, GitLab, Jira or macOS.
 - If you change a port contract, update its table in `docs/PORTS.md` and the shared contract tests.
 - Put new configuration keys in `src/config/defaults.ts` with a default value. If the value of a key belongs to one person or one company, put the key in `landing-crew.local.example.json` with a placeholder value.
 - When you change a behavior, update the document that describes it. The table in `docs/CONTRIBUTING.md` shows which document holds each topic.
@@ -17,15 +17,7 @@ landing-crew is a delivery controller. A clock runs `landing-crew tick` every 5 
 
 ## Orca plugin UI
 
-When you change a view in `plugin/`, follow the UI standards of Orca. The panel must look like a native part of the Orca sidebar.
-
-- Build the panel only from the components of the `orca` module, such as `List`, `ListItem`, `Badge`, `Collapsible`, `Callout`, and `EmptyState`. Do not add custom HTML, CSS, colors, or fonts.
-- Use the `Tone`, `IconName`, size, and gap values that Orca gives. Do not invent new values.
-- Show a list of items as `ListItem` rows, as the native Orca sidebar does. Use `Collapsible` for content that is secondary, and `Callout` for a warning or an error.
-- Before you write a new pattern, read the typings in `plugin/.orca/types`. `orca plugin types` writes them. Use the component that Orca offers for the job.
-- Run `orca plugin check .` in `plugin/`. Then look at the panel with `orca plugin shot . --panel landing-crew-inbox --scenario busy --theme light`, and again with `--theme dark`.
-- Add a scenario to `plugin/src/panel.check.ts` for each new state of the panel.
-- If your change alters the `busy` scenario, make `docs/images/panel.png` again. `docs/CONTRIBUTING.md` gives the command.
+Before you change a view in `plugin/`, read "Change the Orca plugin" in `docs/CONTRIBUTING.md`. The panel must look like a native part of the Orca sidebar.
 
 ## No personal or company data
 

@@ -71,15 +71,7 @@ flowchart LR
     R -->|finishes| F[Completed<br/>closes when idle]
 ```
 
-Each tick does these steps:
-
-1. It reads new signals.
-2. It updates the state of each work unit.
-3. It plans the next step of each unit.
-4. It decides for each step: start it, start it and tell you, or ask you first.
-5. It starts a session for each approved step, and it follows the open sessions.
-
-A work unit has at most one session at a time. landing-crew closes a finished session after 30 minutes. [Load the Orca plugin](docs/OPERATIONS.md#load-the-orca-plugin) tells which sessions wait for your review first, and what the panel shows.
+A work unit has at most one session at a time. [One tick](docs/ARCHITECTURE.md#one-tick) gives the steps of a tick, and [The panel](docs/OPERATIONS.md#the-panel) tells what the panel shows.
 
 ### What it handles
 
@@ -101,24 +93,19 @@ Each kind of step has a blast class from 1 to 7. The class tells how far a mista
 - A step of class 5 or higher always waits for your answer.
 - A step of a lower class earns trust after clean outcomes, per kind, repository, and skill.
 
-A step that waits for your answer shows under "Stuck units" in the panel, with "Start" and "Skip". If nobody answers in 24 hours, the step is skipped.
+A step that waits for your answer shows under "Stuck units" in the panel, with "Start" and "Skip". If nobody answers in time, the step is skipped.
 
 When an agent needs you during its work, it asks in its own session. The panel marks the agent "Needs you", and "Open session" takes you there.
 
-The guard is an Orca plugin. It checks each tool call of the agents in the automations worktree, before the call runs. A risky call, such as a force-push or an edit to a database migration, stops. The agent then asks you in its session. To approve the call, type the `! landing-crew allow <guard-call>` command that the agent gives you.
+The guard is an Orca plugin. It checks each tool call of an agent before the call runs. A risky call, such as a force-push or an edit to a database migration, stops until you approve it. [Answer the agents](docs/OPERATIONS.md#answer-the-agents) tells how.
 
 ## Commands
 
 ```sh
 landing-crew status                  # the open sessions, the steps that wait to start, and the active units
-landing-crew decisions               # the steps that wait to start
 landing-crew answer <card> run|skip  # start or skip a step that waits
 landing-crew allow <guard-call>      # approve one tool call that the guard stopped
-landing-crew tail <session> [lines]  # the end of the transcript of one session
 landing-crew pause <unit>            # stop the planning for one unit (resume <unit> starts it again)
-landing-crew retry <unit>            # verify a unit in production again
-landing-crew stop <session>          # close one session on the next tick
-landing-crew complete <session>      # mark a session in review complete
 ```
 
 [Operations](docs/OPERATIONS.md#commands) lists every command.

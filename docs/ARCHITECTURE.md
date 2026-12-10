@@ -106,7 +106,7 @@ There are two more states:
 - `REGRESSED`: a regression was found, or a change was reverted. The mark says which, and whether it came after `CLOSED`.
 - `ABANDONED`: every merge request of the unit closed without a merge.
 
-The goal of a unit is the state where it stops. If `delivery.goal` is `auto` and the verify skill is set, the goal is `VERIFIED`. If `delivery.goal` is `auto` and the verify skill is empty, the goal is `DEPLOYED`. A reviewer unit stops at the merge or the close of the merge request.
+The goal of a unit is the state where it stops. With `delivery.goal` set to `auto`, the goal is `VERIFIED` if `skills.verify` is set, else `DEPLOYED`. A reviewer unit stops at the merge or the close of the merge request.
 
 A production environment is an available environment with a name in `codeHost.prodEnvironments`. A unit at `MERGED` with no deploy of a production environment gets the mark `no production deploy`. A unit that stays at `MERGED` longer than `delivery.deployStuckMin` goes into one notification each day.
 
@@ -134,12 +134,12 @@ The verdict comes from these rules, in order:
 
 1. A kind with no class waits, and the engine logs a warning.
 2. A class of 5 or more always proposes: it opens a decision card.
-3. An answer to the same kind and repository in the last 90 days is a precedent. The engine follows it for classes below 5.
+3. An answer to the same kind and repository in the last `autonomy.precedentDays` days is a precedent. The engine follows it for classes below 5.
 4. Else the trust level applies. It starts at `autonomy.startLevels`, rises one level after `autonomy.promoteAfter` clean outcomes in a row, and drops one level after a failure above class 2. Trust counts per kind, repository and skill command.
 
 A decision card holds a question, the options `run` and `skip`, the default option `skip`, and what goes wrong with the wrong answer. A card with no answer takes its default after `decisionExpiryMin`. The first answer wins. A card whose intent leaves the plan closes.
 
-A run asks its questions in its own session, and you answer there. The engine makes no card for such a question, and it sends nothing to the run. A card that a run asked in an earlier version stays in the log, but it is not open.
+A run asks its questions in its own session, and you answer there. The engine makes no card for such a question, and it sends nothing to the run.
 
 ### The guard
 
@@ -151,7 +151,7 @@ The guard in the Orca plugin reads the file on each tool call of an agent in the
 - The rule is deny.
 - The rule is ask. The reason tells the agent to explain the call in its session, and to end its turn. It also gives the command that you type to approve the call: `! landing-crew allow <guard-call>`. The `guard-call` is a hash of the tool and its input.
 
-`landing-crew allow` adds a `guard.allowed` event, and writes the snapshot at once. The snapshot then allows that exact call for 24 hours, and the agent repeats the call. The first rule of each snapshot denies an agent call to `landing-crew allow` or `landing-crew answer`, so an agent cannot approve its own call. A command that you type with `!` is not a tool call, so the guard does not see it.
+`landing-crew allow` adds a `guard.allowed` event, and writes the snapshot at once. The snapshot then allows that exact call for 24 hours, and the agent repeats the call. The snapshot also denies an agent call to `landing-crew allow` or `landing-crew answer`, so an agent cannot approve its own call. [PORTS.md](PORTS.md#guard) gives the order of the rules. A command that you type with `!` is not a tool call, so the guard does not see it.
 
 ## Dispatch
 
@@ -163,11 +163,21 @@ Dispatch does not start a run in these conditions:
 - The kind reached its daily limit for the merge request.
 - `maxRunning` runs are at work.
 - Another run started in the same repository in this tick.
-- The runtime adapter answered in an unknown shape. Fix the adapter, then run `landing-crew repair-runtime`.
+- The runtime adapter answered in an unknown shape. Starts stay off until `landing-crew repair-runtime`.
 
-For each open run, Dispatch asks the runtime for its state on each tick. A finished run closes after `closeAfterIdleMin`, and its transcript goes to `logs/transcripts/`. A failed run stays open for you to read. A finished run of a kind in `keepOpenKinds` gets the status `review`: it stays open until you mark it complete with the `complete` call. Then it closes `closeAfterIdleMin` after you marked it. A failed run, a run in review, and a run that waits for you close after `releaseLockAfterMin` without activity. A run that the runtime lost closes at once, because nobody can answer it. If you close a session yourself, Dispatch releases its lease on the next tick. It sends a notification only when the session closed while it was at work.
+For each open run, Dispatch asks the runtime for its state on each tick. A run closes at these times:
 
-After it follows the open runs, Dispatch asks the runtime to close each idle agent session in the work folder that no open run owns. For example, Orca can resume a closed session on its own. Such a session closes after `closeAfterIdleMin` minutes with no output, and its transcript goes to `logs/transcripts/untracked-*.txt`. Do not start your own sessions in the work folder, because the sweep closes them too.
+| Run | Closes |
+|---|---|
+| Finished | After `closeAfterIdleMin`. |
+| Finished, of a kind in `keepOpenKinds` | It gets the status `review`, and stays open until you mark it complete. Then it closes after `closeAfterIdleMin`. |
+| Failed, in review, or waits for you | After `releaseLockAfterMin` without activity. A failed run stays open so that you can read it. |
+| Lost by the runtime | At once, because nobody can answer it. |
+| Closed by you | Dispatch releases its lease on the next tick. It sends a notification only if the session was at work. |
+
+The transcript of each closed run goes to `logs/transcripts/`.
+
+After it follows the open runs, Dispatch asks the runtime to close each idle agent session in the work folder that no open run owns, such as a closed session that the runtime resumed on its own. Such a session closes after `closeAfterIdleMin` minutes with no output, and its transcript goes to `logs/transcripts/untracked-*.txt`.
 
 ## The files
 

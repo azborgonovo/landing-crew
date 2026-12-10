@@ -17,14 +17,10 @@ The tests of the Orca plugin run in Orca's test kit:
 ```sh
 cd plugin
 orca plugin test .
-orca plugin validate .
+orca plugin check .
 ```
 
-The screenshot in the README comes from the `busy` scenario in `plugin/src/panel.check.ts`. That scenario holds placeholder data only. To make the screenshot again, hide the Orca window, then run this command in `plugin/`:
-
-```sh
-orca plugin shot . --panel landing-crew-inbox --scenario busy --theme dark --width 380 --out ../docs/images/panel.png
-```
+`orca plugin check` validates the plugin, and renders each panel once.
 
 ## How the tests work
 
@@ -52,6 +48,8 @@ The test files follow the modules:
 | `tests/guard.test.ts` | The decision of the guard. |
 | `tests/adapters.test.ts` | The contract of each adapter. |
 | `tests/boundaries.test.ts` | The module boundaries, and that the engine names no product. |
+| `tests/cli.test.ts` | The `status` command. |
+| `tests/config.test.ts` | The configuration, and the saved tool folders. |
 
 ## Add a test
 
@@ -61,12 +59,31 @@ The test files follow the modules:
 
 ## Rules for the code
 
+`CLAUDE.md` holds the rules for every change: the tests, the module boundaries, the adapters, the configuration keys, and personal data. They apply to people and agents alike. Two more rules apply to the TypeScript:
+
 - The code is TypeScript that Node runs directly. Use only syntax that Node can strip: no `enum`, no `namespace`, and no parameter properties. Each import of a local file ends in `.ts`.
 - `bin/landing-crew` has no file extension, so Node runs it as JavaScript. Keep it free of TypeScript syntax.
-- A module in `src/` imports another module only through its `index.ts`.
-- The engine never names a product. Each product call goes in an adapter in `adapters/`.
-- Put each new configuration key in `src/config/defaults.ts`, with a default.
-- Do not commit personal or company data. Use placeholders, such as `my-group`, `review-bot`, `PROJ`, and `gitlab.example`.
+
+## Change the Orca plugin
+
+Follow the UI standards of Orca, so that the panel looks like a native part of the Orca sidebar:
+
+- Build the panel only from the components of the `orca` module, such as `List`, `ListItem`, `Badge`, `Collapsible`, `Callout`, and `EmptyState`. Do not add custom HTML, CSS, colors, or fonts.
+- Use the `Tone`, `IconName`, size, and gap values that Orca gives. Do not invent new values.
+- Show a list of items as `ListItem` rows, as the native Orca sidebar does. Use `Collapsible` for content that is secondary, and `Callout` for a warning or an error.
+- Before you write a new pattern, read the typings in `plugin/.orca/types`. `orca plugin types` writes them. Use the component that Orca offers for the job.
+
+Then make sure that the panel is correct:
+
+1. Add a scenario to `plugin/src/panel.check.ts` for each new state of the panel.
+2. Run `orca plugin check .` in `plugin/`.
+3. Look at the panel with `orca plugin shot . --panel landing-crew-inbox --scenario busy --theme light`, and again with `--theme dark`.
+
+The screenshot in the README comes from the `busy` scenario. That scenario holds placeholder data only. If your change alters it, make the screenshot again. Hide the Orca window, then run this command in `plugin/`:
+
+```sh
+orca plugin shot . --panel landing-crew-inbox --scenario busy --theme dark --width 380 --out ../docs/images/panel.png
+```
 
 ## Commits
 

@@ -8,10 +8,10 @@ This document explains how to run landing-crew, answer the agents, and fix probl
 |---|---|
 | `landing-crew tick` | Runs one tick. The clock job runs this command every 5 minutes. |
 | `landing-crew tick --follow-only` | Follows the open sessions, and writes the guard rules. It reads no signals and starts no session. |
-| `landing-crew status` | Shows the open sessions, the steps that wait to start, and the active units. A session that needs you shows its question. Add `--all` for every unit, or `--json` for JSON. The sessions include each agent session in the work folder that no run owns, with the status `not tracked`. A tick closes it after `closeAfterIdleMin` minutes with no output. |
+| `landing-crew status` | Shows the open sessions, the steps that wait to start, and the active units. A session that needs you shows its question. Add `--all` for every unit, or `--json` for JSON. |
 | `landing-crew decisions` | Shows the steps that wait to start: the decision cards of the steps of class 5 or higher. |
 | `landing-crew answer <card> run\|skip` | Starts or skips a step that waits. The first characters of the card id are enough. |
-| `landing-crew allow <guard-call>` | Allows one tool call that the guard stopped, for 24 hours. Type it in the session of the agent, as `! landing-crew allow <guard-call>`. The guard stops an agent that runs it. |
+| `landing-crew allow <guard-call>` | Allows one tool call that the guard stopped, for 24 hours. Type it in the session of the agent. [Answer the agents](#answer-the-agents) tells how. |
 | `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. The name that `status` prints, such as `app!12` or `PROJ-7`, is enough. |
 | `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. Use it after a verify run failed, or after you stopped one. |
 | `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
@@ -50,6 +50,10 @@ The Orca plugin in `plugin/` holds the guard and the Landing crew panel. Load it
 5. If Orca does not find Node 24 on its `PATH`, set "Node command" to the full path of `node`.
 6. If the panel says that `orca` does not exist, set "Orca command" to the full path of `orca`. Without that setting, the plugin uses `orca` in `ORCA_CLI_BIN_DIR`, or on the `PATH`.
 
+Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
+
+## The panel
+
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
 The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
@@ -58,7 +62,7 @@ Under the title, the panel shows how many agents and steps need you, how many ag
 
 The panel has two sections. Each row has buttons with an icon. Hold the pointer on a button to see its name.
 
-"Dispatched agents" shows a row for each open session that did not finish, and for each run that waits for your review. The agents that need you come first, then the failed runs, the agents in an unknown state, the runs that wait for your review, the long runs, and the other agents at work. A row has these parts:
+"Dispatched agents" shows a row for each open session that did not finish, and for each run that waits for your review. The rows come in the order of the badges below. A row has these parts:
 
 - A badge: "Needs you", "Failed", "State unknown", "Review", "Long run" (more than 90 minutes), or "Working". "Review" marks a finished run of a kind in `keepOpenKinds`, such as address-comments. It shows the time since the run finished, and it sends no "needs you" notification.
 - What the agent asks, if it needs you: two short sentences without links. The first says where the work stands, and the second says what the session waits for. If landing-crew has no summary, the row shows the first sentence of the question. You read the full question and answer it in the session.
@@ -68,8 +72,6 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 - "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
 
 "Completed" shows the runs that finished, with the badge "Completed" and the time since the run finished. For a run that you marked complete, the time counts from your mark. The list is hidden when the panel opens. Press the expand button beside the heading to show it. The panel hides the section when no run finished. A finished run stays in it until landing-crew closes its session.
-
-"State unknown" means that the last tick could not read the state of the session. `logs/landing-crew.log` gives the reason. Each landing-crew command uses the tool folders that `landing-crew install` saved, so that the Orca adapter finds `orca` and `claude`. If the reason says that a tool is missing, run `landing-crew install` again.
 
 "Stuck units" shows the units that wait for you outside a session. The panel hides the section when no unit waits. These units show:
 
@@ -81,10 +83,6 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 Each stuck unit has "Open MR" and "Open work item", for each one that it has. Orca asks you to allow a host on the first press.
 
 When the panel loads, the plugin asks Orca which terminals are open. If Orca does not answer, "Open session" shows on each run that has a session. If Orca then cannot show the terminal, the panel shows the reason. `orca plugin logs local.landing-crew` shows the reason of each press that failed.
-
-Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
-
-The guard tests the tool calls of agents in the automations worktree only. If the clock job stops, the rules snapshot gets old after 15 minutes. The guard then denies every call in that worktree, until a tick runs again.
 
 ## Answer the agents
 
@@ -108,6 +106,8 @@ A step of class 5 or higher waits to start under "Stuck units". Press "Start" or
 - `logs/transcripts/` has the transcript of each closed session.
 - `state/adapters/orca/sessions/` has the saved Claude session of each closed session. The adapter moves it there, so that Orca stops offering to resume it.
 
+`status` also shows each agent session in the work folder that no run owns, with the status `not tracked`. A tick closes it after `closeAfterIdleMin` minutes with no output. Do not start your own sessions in the work folder, because the tick closes them too.
+
 ## Fix problems
 
 | Problem | Cause | What to do |
@@ -115,11 +115,11 @@ A step of class 5 or higher waits to start under "Stuck units". Press "Start" or
 | The log says "Skipped the tick: another tick or command holds the engine lock". | A tick or command was still running. | Nothing. The next tick runs. A lock from a dead process is removed. |
 | The log says "Skipped the codeHost adapter for this tick". | GitLab did not answer, or `glab` is not logged in. | Run `glab auth status`. The cursor stays, so no signal is lost. |
 | `status` says "Sessions do not start". | The runtime adapter answered in an unknown shape. | Read `logs/landing-crew.log`, fix the adapter or update Orca, then run `landing-crew repair-runtime`. |
-| The panel says "landing-crew folder" is empty, or that a path does not exist. | Orca runs a copy of the plugin, and the setting does not point to your clone. | Set "landing-crew folder" in the plugin configuration to the full path of your clone, with no period at the end. |
-| An agent in the automations worktree gets "the guard snapshot is older than its ttl". | The clock job does not run. | Run `launchctl print gui/$(id -u)/local.landing-crew`, or `landing-crew install` again. |
+| The panel says "landing-crew folder" is empty, or that a path does not exist. | Orca runs a copy of the plugin, and the setting does not point to your clone. | Set "landing-crew folder" in the plugin configuration to the full path of your clone. |
+| An agent in the automations worktree gets "the guard snapshot is older than its ttl". | The clock job does not run, so the rules snapshot is older than `guardTtlSec`. The guard denies every call in that worktree until a tick runs. | Run `launchctl print gui/$(id -u)/local.landing-crew`, or `landing-crew install` again. |
 | A tick stops with "Stopped: ... in the configuration". | The configuration has an error. | Run `landing-crew install --check`, and fix `landing-crew.local.json`. |
 | A unit stays at `MERGED` with the mark `no production deploy`. | The project has no available environment named in `codeHost.prodEnvironments` with a deploy. | Add the name of the production environment of the project to `codeHost.prodEnvironments` in `landing-crew.local.json`, or ignore the unit. |
 | A verify run failed or you stopped it, and the unit has the mark `verify failed`. | landing-crew plans one verify run for each deploy. | Run `landing-crew retry <unit>`. |
 | A step does not start on a merge request. | Your own work or agent is on the branch, or the daily limit is reached. | Look under "Stuck units" in the panel, or run `landing-crew status --all`, and read `logs/landing-crew.log`. |
+| The panel shows "State unknown" on a session. | The last tick could not read the state of the session. `logs/landing-crew.log` gives the reason. | If the reason says that a tool is missing, run `landing-crew install` again. It saves the folder of each tool. |
 | `! landing-crew allow` says "command not found". | `bin/` of the clone is not on the `PATH` of your shell. | Type the full path that the guard gave the agent, or put `bin/` on your `PATH`. |
-| An old "landing-crew coordinator" terminal is open in the work folder. | Earlier versions sent the questions of the agents to it. landing-crew no longer uses it. | Close the terminal. |
