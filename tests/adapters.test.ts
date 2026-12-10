@@ -288,6 +288,18 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(second.answer!.state, 'done')
   })
 
+  test('a changed outcome prompt asks again about a message that has a cached verdict', async () => {
+    const dir = tempDir()
+    const prompt = join(dir, 'outcome-prompt.txt')
+    writeFileSync(prompt, 'Old prompt. Decide whether')
+    const poll = { ...pollBare, options: { ...pollBare.options, outcome_prompt_file: prompt } }
+    const first = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('INPUT')], poll, dir)
+    assert.equal(first.answer!.state, 'needs_input')
+    writeFileSync(prompt, 'New prompt. Decide whether')
+    const second = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], poll, dir)
+    assert.equal(second.answer!.state, 'done')
+  })
+
   const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }
   const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 120 characters', stdout, code })
   const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 120 characters')).length

@@ -122,7 +122,7 @@ To make a step ask you each time, set its start level to `propose`. To let a ste
 
 Each session runs as a plain agent, so it reports no outcome. landing-crew reads the end of its terminal to tell a finished session from a session that waits for you. The `claude -p` call reads the last message of the agent from the saved Claude session, and reads the terminal only when it finds no saved session. The tool output on the terminal above a finished report can look like an open problem to the model.
 
-The model sometimes calls a finished report a question. If it answers INPUT, the adapter asks a second time. If the model answers DONE, or answers INPUT two times, landing-crew keeps the verdict for that message. In all other cases, the session waits for you, and the next poll asks again. A failed call counts as INPUT for that poll.
+The model sometimes calls a finished report a question. If it answers INPUT, the adapter asks a second time. If the model answers DONE, or answers INPUT two times, landing-crew keeps the verdict for that message and that prompt. A change to the prompt file makes the model read the message again. In all other cases, the session waits for you, and the next poll asks again. A failed call counts as INPUT for that poll.
 
 | Key | Default | Meaning |
 |---|---|---|

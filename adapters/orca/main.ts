@@ -198,7 +198,8 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   }
   // The tool output on the screen above a finished report reads to the model as an open problem.
   const input = savedMessage() ?? lines.join('\n')
-  const verdictKey = hash(handle + input)
+  // A changed prompt can give another verdict, so it starts a new cache entry.
+  const verdictKey = hash(handle + readFileSync(o.outcome_prompt_file, 'utf8') + input)
   const cache = readCache(OUTCOME_CACHE)
   let verdict = cache[verdictKey]
   if (!verdict) {
