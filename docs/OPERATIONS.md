@@ -69,7 +69,7 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.
 - "Mark complete", for a run in review. Press it after you followed up on the run. The run moves to "Completed".
-- "Stop agent". The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick.
+- "Stop agent", if Orca still has the terminal of the session open. The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick. If you closed the terminal yourself, the next tick removes the row.
 
 "Completed" shows the runs that finished, with the badge "Completed" and the time since the run finished. For a run that you marked complete, the time counts from your mark. The list is hidden when the panel opens. Press the expand button beside the heading to show it. The panel hides the section when no run finished. A finished run stays in it until landing-crew closes its session.
 

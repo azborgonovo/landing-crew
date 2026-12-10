@@ -95,10 +95,10 @@ test('a triage run links its work item once, and no merge request', async () => 
   await view.unmount()
 })
 
-test('a run whose session closed shows no session link, and keeps its stop', async () => {
+test('a run whose session closed shows no session link and no stop', async () => {
   const view = await mount(panel, { host: host() })
   assert.equal(view.find({ testId: 'session-l3' }), null)
-  assert.ok(view.find({ testId: 'stop-l3' }))
+  assert.equal(view.find({ testId: 'stop-l3' }), null)
   assert.ok(view.find({ type: 'Badge', text: 'Failed' }))
   await view.unmount()
 })

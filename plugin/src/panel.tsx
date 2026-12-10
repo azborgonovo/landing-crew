@@ -147,7 +147,9 @@ function RunItem({ run }: { run: Run }) {
               {inReview(run) ? (
                 <IconButton key={`complete-${run.lease}`} icon="check" label="Mark complete" variant="ghost" size="sm" disabled={read(busy) !== null} onPress={() => complete(run)} />
               ) : null}
-              <IconButton key={`stop-${run.lease}`} icon="stop" label="Stop agent" variant="ghost" size="sm" onPress={() => set(confirmStop, run.lease)} />
+              {run.session_open !== false ? (
+                <IconButton key={`stop-${run.lease}`} icon="stop" label="Stop agent" variant="ghost" size="sm" onPress={() => set(confirmStop, run.lease)} />
+              ) : null}
             </Row>
           )}
         </Row>
