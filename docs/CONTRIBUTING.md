@@ -9,7 +9,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` runs `npm run typecheck`, then `npm test`. CI runs the two as separate steps, so that a failed step shows which one broke.
+`npm run check` runs `npm run typecheck`, then `npm test`. CI runs the two as separate steps, so that a failed step shows which one broke. CI runs on Ubuntu and Windows for each push. To run the same steps on macOS, start the `ci-macos` workflow by hand: `gh workflow run ci-macos`.
 
 `npm test` runs every `tests/*.test.ts` file with the test runner of Node. The tests need no network, and they start no session. Each test that writes files uses a new temporary folder.
 
