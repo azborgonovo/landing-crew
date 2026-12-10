@@ -256,6 +256,38 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(answer!.state, 'done')
   })
 
+  const outcomeCalls = (calls: () => string[]) => calls().filter((c) => c.includes('Decide whether')).length
+  const finished = ['⏺ I rebased the branch and pushed it.', '  Run git pull --rebase in your local clone.', ...footer]
+
+  test('an INPUT that the model gives twice stays for the same message', async () => {
+    const dir = tempDir()
+    const routes = [terminal({}), idle, screen(finished), ask('INPUT')]
+    const first = await call('orca', 'orca,claude', routes, pollBare, dir)
+    const second = await call('orca', 'orca,claude', routes, pollBare, dir)
+    assert.equal(first.answer!.state, 'needs_input')
+    assert.equal(second.answer!.state, 'needs_input')
+    assert.equal(outcomeCalls(second.calls), 2)
+  })
+
+  test('an INPUT that the model does not give again waits, and the next poll asks again', async () => {
+    const dir = tempDir()
+    const routes = [terminal({}), idle, screen(finished), { match: '^-p', after: 1, stdout: 'DONE' }, ask('INPUT')]
+    const first = await call('orca', 'orca,claude', routes, pollBare, dir)
+    assert.equal(first.answer!.state, 'needs_input')
+    const second = await call('orca', 'orca,claude', routes, pollBare, dir)
+    assert.equal(second.answer!.state, 'done')
+    assert.equal(outcomeCalls(second.calls), 3)
+  })
+
+  test('a failed outcome call waits, and the next poll asks again', async () => {
+    const dir = tempDir()
+    const first = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), { match: '^-p', code: 1, stdout: '' }], pollBare, dir)
+    assert.equal(first.answer!.state, 'needs_input')
+    assert.equal(outcomeCalls(first.calls), 1)
+    const second = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], pollBare, dir)
+    assert.equal(second.answer!.state, 'done')
+  })
+
   const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }
   const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 120 characters', stdout, code })
   const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 120 characters')).length

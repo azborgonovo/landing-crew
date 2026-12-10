@@ -202,10 +202,13 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   const cache = readCache(OUTCOME_CACHE)
   let verdict = cache[verdictKey]
   if (!verdict) {
-    const r = await askModel(o, o.outcome_prompt_file, input, 120_000)
     // A failed call counts as a question, so a run never closes on a guess.
-    verdict = r.code === 0 && r.stdout.trim() === 'DONE' ? 'DONE' : 'INPUT'
-    writeCache(OUTCOME_CACHE, cache, verdictKey, verdict)
+    const ask = async () => { const r = await askModel(o, o.outcome_prompt_file, input, 120_000); return r.code === 0 ? r.stdout.trim() : 'FAILED' }
+    const first = await ask()
+    // The model sometimes calls a finished report a question. Only an INPUT that it gives twice stays, so the next poll can ask again.
+    const sure = first === 'DONE' || (first === 'INPUT' && (await ask()) === 'INPUT')
+    verdict = first === 'DONE' ? 'DONE' : 'INPUT'
+    if (sure) writeCache(OUTCOME_CACHE, cache, verdictKey, verdict)
   }
   const words = lastWords(screen, savedMessage)
   if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(words) }
