@@ -15,9 +15,15 @@
 
 ---
 
-landing-crew is a delivery controller for one developer. It follows each of your changes from the work item to production. When a change needs work that a skill can do, landing-crew starts a Claude Code session in Orca for that step. Before each risky step, it asks you.
+landing-crew is a delivery controller (a loop that moves your work forward) for a software engineer on a team. It follows each of your changes from the work item to production. When a change needs work that a skill can do, landing-crew starts a Claude Code session in Orca for that step. Before each risky step, it asks you.
 
-You answer the agents in their own sessions. The agents do the rebases, the pipeline fixes, the review replies, and the triage.
+## Why landing-crew
+
+landing-crew helps you automate your team SDLC workflows. Much of your day goes to the delivery work around the code: reviews, rebases, failed pipelines, review comments, and triage.
+
+landing-crew connects the signals from your environment to the agents, skills, and commands that you prefer. When a signal arrives, it starts the step for you. An agent can finish the work, or it can prepare the work so that you start with the context ready. Either way, you spend your time on the work with the most impact. You answer the agents in their own sessions.
+
+landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/PORTS.md) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps-and-skills).
 
 ## Highlights
 
