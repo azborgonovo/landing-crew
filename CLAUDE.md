@@ -4,7 +4,7 @@ landing-crew is a delivery controller. A clock runs `landing-crew tick` every 5 
 
 ## Rules
 
-- Run `npm test` after each change. All tests must pass. Run `npm run typecheck` before you commit.
+- Run `npm run check` after each change. It runs the type check and the tests, and all must pass.
 - Add a test for each change in behavior. See `docs/CONTRIBUTING.md`.
 - A module in `src/` imports another module only through its `index.ts`. `tests/boundaries.test.ts` enforces this.
 - Keep every product call in an adapter in `adapters/`. The engine never names Orca, GitLab, Jira or macOS.

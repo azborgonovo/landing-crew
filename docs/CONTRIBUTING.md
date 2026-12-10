@@ -6,9 +6,10 @@ This document explains how to change the code and the documentation of landing-c
 
 ```sh
 npm ci
-npm test
-npm run typecheck
+npm run check
 ```
+
+`npm run check` runs `npm run typecheck`, then `npm test`. CI runs the two as separate steps, so that a failed step shows which one broke.
 
 `npm test` runs every `tests/*.test.ts` file with the test runner of Node. The tests need no network, and they start no session. Each test that writes files uses a new temporary folder.
 
