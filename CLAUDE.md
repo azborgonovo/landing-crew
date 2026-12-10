@@ -25,6 +25,7 @@ When you change a view in `plugin/`, follow the UI standards of Orca. The panel 
 - Before you write a new pattern, read the typings in `plugin/.orca/types`. `orca plugin types` writes them. Use the component that Orca offers for the job.
 - Run `orca plugin check .` in `plugin/`. Then look at the panel with `orca plugin shot . --panel landing-crew-inbox --scenario busy --theme light`, and again with `--theme dark`.
 - Add a scenario to `plugin/src/panel.check.ts` for each new state of the panel.
+- If your change alters the `busy` scenario, make `docs/images/panel.png` again. `docs/CONTRIBUTING.md` gives the command.
 
 ## No personal or company data
 

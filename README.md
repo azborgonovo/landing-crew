@@ -7,7 +7,7 @@
 [![CI](https://github.com/azborgonovo/landing-crew/actions/workflows/ci.yml/badge.svg)](https://github.com/azborgonovo/landing-crew/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Node 24+](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)
-![macOS](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)
+![macOS · Linux · Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-lightgrey)
 
 [Get started](#get-started) · [How it works](#how-it-works) · [Commands](#commands) · [Documentation](#documentation)
 
@@ -15,32 +15,28 @@
 
 ---
 
-landing-crew is a delivery controller (a loop that moves your work forward) for a software engineer on a team. It follows each of your changes from the work item to production. When a change needs work that a skill can do, landing-crew starts a Claude Code session in Orca for that step. Before each risky step, it asks you.
+landing-crew is a delivery controller (a loop that moves your work forward) for a software engineer on a team. It follows each of your changes from the work item to production. When a signal arrives, it starts a Claude Code session in Orca with the skill that you prefer for that step. The agent finishes the work, or it prepares the work so that you start with the context ready. Before each risky step, it asks you.
 
 ## Why landing-crew
 
-landing-crew helps you automate your team SDLC workflows. Much of your day goes to the delivery work around the code: reviews, rebases, failed pipelines, review comments, and triage.
-
-landing-crew connects the signals from your environment to the agents, skills, and commands that you prefer. When a signal arrives, it starts the step for you. An agent can finish the work, or it can prepare the work so that you start with the context ready. Either way, you spend your time on the work with the most impact. You answer the agents in their own sessions.
-
-landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/PORTS.md) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps-and-skills).
+You spend your time on the work with the most impact, and the agents do the delivery work around it. landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/PORTS.md) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps-and-skills).
 
 ## Highlights
 
-- **One loop for the full delivery.** It reads signals from GitLab, Jira, the deploys, and your machine. Then it plans the next step of each change.
-- **Skills do the work.** Each step starts one Claude Code session with one skill. You can replace each skill in the configuration.
-- **Trust that you give step by step.** Each step has a blast class. Risky steps always wait for you. Safe steps earn trust after clean outcomes.
-- **A guard on each tool call.** An Orca plugin stops risky agent calls, such as a force-push, before they run.
-- **Your work comes first.** landing-crew does not start a session on a branch that has your uncommitted work or an open agent.
-- **A panel in Orca.** See each agent at work, the completed runs, and the units that are stuck. Open a session, its MR, or its work item from the sidebar.
+- **One loop for the full delivery.** From the work item to production.
+- **Skills do the work.** You choose the skill for each step.
+- **Trust that you give step by step.** Risky steps always wait for you.
+- **A guard on each tool call.** Risky agent calls, such as a force-push, stop before they run.
+- **Your work comes first.** No session starts on a branch with your uncommitted work.
+- **A panel in Orca.** See each agent at work, and open its session, MR, or work item.
 
 <p align="center">
-  <img src="docs/images/panel.png" alt="The Landing crew panel in Orca. It shows the agents at work, an agent that needs you, the completed runs, and the stuck units." width="380">
+  <img src="docs/images/panel.png" alt="The Landing crew panel in Orca. It shows the agents at work, an agent that needs you, a run that waits for your review, the completed runs, and the stuck units." width="380">
 </p>
 
 ## Get started
 
-You need macOS, Node 24 or newer, and the tools in [Requirements](docs/CONFIGURATION.md#requirements).
+You need Node 24 or newer, and the tools in [Requirements](docs/CONFIGURATION.md#requirements).
 
 ```sh
 git clone https://github.com/azborgonovo/landing-crew.git ~/code/landing-crew
@@ -51,6 +47,8 @@ cp landing-crew.local.example.json landing-crew.local.json   # then set your val
 bin/landing-crew install --check                              # fix each problem that it shows
 bin/landing-crew install                                      # load the clock job
 ```
+
+On macOS, `install` loads the clock job. On Linux and Windows, it prints the job for you to add. [Install the clock job](docs/OPERATIONS.md#install-the-clock-job) gives the steps. On Windows, run each command as `node bin/landing-crew`.
 
 Then load the Orca plugin, and set its "landing-crew folder" to your clone. [Load the Orca plugin](docs/OPERATIONS.md#load-the-orca-plugin) gives the steps.
 
@@ -81,7 +79,7 @@ Each tick does these steps:
 4. It decides for each step: start it, start it and tell you, or ask you first.
 5. It starts a session for each approved step, and it follows the open sessions.
 
-A work unit has at most one session at a time. When an agent changes its status, the Orca plugin starts a short tick that only follows the sessions, so the panel shows the change at once. landing-crew closes a completed session after 30 minutes without activity. An address-comments session stays with the dispatched agents after it finishes, with the badge "Review", so that you can follow up on its fixes. Press "Mark complete" to move it to Completed, or close the session. It closes on its own after one day without activity.
+A work unit has at most one session at a time. landing-crew closes a finished session after 30 minutes. [Load the Orca plugin](docs/OPERATIONS.md#load-the-orca-plugin) tells which sessions wait for your review first, and what the panel shows.
 
 ### What it handles
 
