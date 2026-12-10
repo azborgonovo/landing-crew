@@ -28,7 +28,7 @@ export interface RunPoll {
   outcome?: 'succeeded' | 'failed'
   evidence?: string
   /** What the run waits on. Its id is stable while the same question waits. You answer it in the session. */
-  /** `summary`, when the runtime gives one, says in one short line what you must do. */
+  /** `summary`, when the runtime gives one, says in two short sentences where the work stands and what the run waits for. */
   question?: { id: string; text: string; summary?: string }
 }
 

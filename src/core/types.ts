@@ -111,7 +111,7 @@ export interface RunView {
   outcome: string | null
   /** What the run asks you, while its status is needs_input. */
   question: string | null
-  /** One short line of what you must do, while its status is needs_input and the runtime gave one. */
+  /** Where the work stands and what it waits for, while its status is needs_input and the runtime gave one. */
   summary: string | null
 }
 

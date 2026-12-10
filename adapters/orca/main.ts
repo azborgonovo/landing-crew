@@ -147,22 +147,31 @@ const readCache = (file: string): Record<string, string> =>
 const writeCache = (file: string, cache: Record<string, string>, key: string, value: string): void =>
   writeFileSync(file, JSON.stringify(Object.fromEntries([...Object.entries(cache).slice(-200), [key, value]])))
 
-/** One short line of what a waiting session asks. Null when the summary is off or the model gave nothing. */
-async function summarize(id: string, words: string, o: Options): Promise<string | null> {
-  if (!o.outcome_summary_prompt_file || !words.trim()) return null
+const SUMMARY_MAX = 160
+
+/** Where the work of a waiting session stands, and what it waits for, in two short sentences. Null when the summary is off or the model gave nothing. */
+async function summarize(id: string, context: string, o: Options): Promise<string | null> {
+  if (!o.outcome_summary_prompt_file || !context.trim()) return null
   const cache = readCache(SUMMARY_CACHE)
   if (id in cache) return cache[id] || null
-  const r = await askModel(o, o.outcome_summary_prompt_file, words.slice(0, 4000), 60_000)
-  const line = r.code === 0 ? (r.stdout.split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '') : ''
-  const summary = plain(line).replace(/^["'`]+|["'`]+$/g, '').replace(/\.$/, '').trim()
-  const short = summary.length > 60 ? `${summary.slice(0, 59)}…` : summary
-  // A failed call is kept too, so one question costs one call, and the panel shows the question itself.
+  const r = await askModel(o, o.outcome_summary_prompt_file, context, 60_000)
+  // A failed call tries again on the next poll. Until then the panel shows the question itself.
+  if (r.code !== 0) return null
+  const summary = plain(r.stdout).replace(/^["'`]+|["'`]+$/g, '').trim()
+  const short = summary.length > SUMMARY_MAX ? `${summary.slice(0, SUMMARY_MAX - 1)}…` : summary
   writeCache(SUMMARY_CACHE, cache, id, short)
   return short || null
 }
 
-async function asks(id: string, words: string, o: Options): Promise<unknown> {
-  const summary = await summarize(id, words, o)
+/** What the summary model reads: the task of the run, and its last turns from the saved session, else the last words on the screen. */
+function summaryContext(handle: string, words: string, records: Json[] | null): string {
+  const task = runs()[handle]?.spec
+  const turns = records ? recentTurns(records) : ''
+  return [task ? `Task of the session: ${task}` : '', `Last messages, oldest first:\n\n${turns || `Claude: ${words}`}`].filter(Boolean).join('\n\n')
+}
+
+async function asks(id: string, words: string, context: string, o: Options): Promise<unknown> {
+  const summary = await summarize(id, context, o)
   return { state: 'needs_input', question: { id, text: clip(words), ...(summary ? { summary } : {}) } }
 }
 
@@ -172,8 +181,10 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   // The footer and the recap change while the session waits, so the key leaves them out, and one question stays one question.
   const lines = withoutRecap(screen)
   const key = hash(handle + lines.join('\n'))
-  let saved: string | null | undefined
-  const savedMessage = () => (saved === undefined ? (saved = lastSavedMessage(`terminal:${handle}`)) : saved)
+  let saved: Json[] | null | undefined
+  const records = () => (saved === undefined ? (saved = savedRecords(`terminal:${handle}`)) : saved)
+  const savedMessage = () => { const r = records(); return r ? lastAgentText(r) : null }
+  const ask = (words: string) => asks(`idle:${key}`, words, summaryContext(`terminal:${handle}`, words, records()), o)
   if (o.outcome_pattern) {
     const pattern = new RegExp(o.outcome_pattern)
     for (const line of [...lines].reverse()) {
@@ -181,7 +192,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
         if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
         if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
-        return asks(`idle:${key}`, lastWords(screen, savedMessage), o)
+        return ask(lastWords(screen, savedMessage))
       }
     }
   }
@@ -198,7 +209,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   }
   const words = lastWords(screen, savedMessage)
   if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(words) }
-  return asks(`idle:${key}`, words, o)
+  return ask(words)
 }
 
 const isGone = (show: Json): boolean => {
@@ -285,8 +296,8 @@ function sessionFiles(handle: string, run: RunRecord): string[] {
 
 const SAVED_TAIL_BYTES = 4 * 1024 * 1024
 
-/** The text of the last message of the agent in its newest saved session, or null. */
-function lastSavedMessage(handle: string): string | null {
+/** The records of the newest saved session of a run, oldest first, or null. */
+function savedRecords(handle: string): Json[] | null {
   const run = runs()[handle]
   if (!run) return null
   const file = sessionFiles(handle, run).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).at(-1)
@@ -297,15 +308,46 @@ function lastSavedMessage(handle: string): string | null {
   const buffer = Buffer.alloc(size - start)
   readSync(fd, buffer, 0, buffer.length, start)
   closeSync(fd)
+  const records: Json[] = []
   // A read that starts inside the file cuts its first line, which then does not parse.
-  for (const line of buffer.toString('utf8').split('\n').reverse()) {
-    let record: Json
-    try { record = JSON.parse(line) as Json } catch { continue }
-    if (record.type !== 'assistant' || record.isSidechain === true || !Array.isArray(record.message?.content)) continue
-    const text = (record.message.content as Json[]).filter((c) => c.type === 'text').map((c) => String(c.text)).join('\n').trim()
-    if (text) return text
+  for (const line of buffer.toString('utf8').split('\n')) {
+    try { records.push(JSON.parse(line) as Json) } catch { continue }
   }
-  return null
+  return records
+}
+
+/** What the agent said in one record of its main thread, or null. */
+function agentText(record: Json): string | null {
+  if (record.type !== 'assistant' || record.isSidechain === true || !Array.isArray(record.message?.content)) return null
+  return (record.message.content as Json[]).filter((c) => c.type === 'text').map((c) => String(c.text)).join('\n').trim() || null
+}
+
+/** What the user typed in one record, or null for tool results, commands, and text that Claude Code adds. */
+function userText(record: Json): string | null {
+  const content = record.message?.content
+  if (record.type !== 'user' || record.isMeta === true || record.isSidechain === true || typeof content !== 'string') return null
+  return /^\s*<(command-|local-command|system-reminder|task-notification)/.test(content) ? null : content.trim() || null
+}
+
+const lastAgentText = (records: Json[]): string | null =>
+  records.map(agentText).findLast((t) => t !== null) ?? null
+
+const TURNS_CHARS = 6000
+
+/** The last turns of the session, oldest first, as many as fit in TURNS_CHARS. The last turn always fits, cut at its start. */
+function recentTurns(records: Json[]): string {
+  const turns: string[] = []
+  let size = 0
+  for (const record of [...records].reverse()) {
+    const agent = agentText(record)
+    const user = agent === null ? userText(record) : null
+    if (agent === null && user === null) continue
+    const turn = agent !== null ? `Claude: ${agent}` : `User: ${user}`
+    if (turns.length && size + turn.length > TURNS_CHARS) break
+    turns.unshift(turn.slice(-TURNS_CHARS))
+    size += turn.length
+  }
+  return turns.join('\n\n')
 }
 
 /** The first prompt of a saved session, with a slash command written as the user typed it. */

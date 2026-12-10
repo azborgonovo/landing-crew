@@ -257,13 +257,38 @@ describe('AgentRuntime adapter contract tests', () => {
   })
 
   const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }
-  const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 50 characters', stdout, code })
-  const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 50 characters')).length
+  const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 120 characters', stdout, code })
+  const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 120 characters')).length
   const rebase = ['⏺ Should I rebase the branch?', '  It is 3 commits behind.', ...footer]
 
-  test('a waiting session gets one short line of what you must do, next to its question', async () => {
-    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('"Approve the rebase of the branch."\n'), ask('INPUT')], summaryPoll)
-    assert.deepEqual(answer!.question, { id: (answer!.question as { id: string }).id, text: 'Should I rebase the branch? It is 3 commits behind.', summary: 'Approve the rebase of the branch' })
+  test('a waiting session gets a summary of where it stands and what it waits for, next to its question', async () => {
+    const said = '"The branch is 3 commits behind.\nThe rebase waits for your approval."\n'
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized(said), ask('INPUT')], summaryPoll)
+    assert.deepEqual(answer!.question, {
+      id: (answer!.question as { id: string }).id,
+      text: 'Should I rebase the branch? It is 3 commits behind.',
+      summary: 'The branch is 3 commits behind. The rebase waits for your approval.'
+    })
+  })
+
+  test('the summary model reads the task of the run and its last turns, and not only the last message', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'terminal:t1', '/verify-prod-change https://x')
+    const file = savedSession(dir, 'own', '/verify-prod-change https://x')
+    const record = (type: string, content: unknown, extra: object = {}) => JSON.stringify({ type, isSidechain: false, message: { content }, ...extra })
+    const text = (t: string) => [{ type: 'text', text: t }]
+    writeFileSync(file, [readFileSync(file, 'utf8'),
+      record('assistant', text('The check waits for your sign-in.')),
+      record('user', 'Why did the collector skip the ticket?'),
+      record('user', [{ type: 'tool_result', content: 'tool output' }]),
+      record('user', '<system-reminder>noise</system-reminder>'),
+      record('user', 'Added by Claude Code.', { isMeta: true }),
+      record('assistant', text('I pushed the fix.'))].join('\n') + '\n')
+    const context = '^Task of the session: /verify-prod-change https://x\n\nLast messages, oldest first:\n\nUser: /verify-prod-change https://x\n\n' +
+      'Claude: The check waits for your sign-in.\n\nUser: Why did the collector skip the ticket\\?\n\nClaude: I pushed the fix.$'
+    const routes = [terminal({}), idle, screen(['⏺ I pushed the fix.', ...footer]), { match: 'at most 120 characters', input: context.replace(/[/.]/g, '\\$&'), stdout: 'Fixed. Waits for your sign-in.' }, summarized('wrong context'), ask('INPUT')]
+    const { answer } = await call('orca', 'orca,claude', routes, { ...summaryPoll, handle: 'terminal:t1' }, dir)
+    assert.equal((answer!.question as { summary: string }).summary, 'Fixed. Waits for your sign-in.')
   })
 
   test('one question costs one summary call', async () => {
@@ -285,6 +310,13 @@ describe('AgentRuntime adapter contract tests', () => {
     const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('', 1), ask('INPUT')], summaryPoll)
     assert.equal(answer!.state, 'needs_input')
     assert.deepEqual(Object.keys(answer!.question as object), ['id', 'text'])
+  })
+
+  test('a failed summary call tries again on the next poll', async () => {
+    const dir = tempDir()
+    await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('', 1), ask('INPUT')], summaryPoll, dir)
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(rebase), summarized('The rebase waits for you.'), ask('INPUT')], summaryPoll, dir)
+    assert.equal((answer!.question as { summary: string }).summary, 'The rebase waits for you.')
   })
 
   test('with no summary prompt, the adapter makes no summary call', async () => {

@@ -127,7 +127,7 @@ Each session runs as a plain agent, so it reports no outcome. landing-crew reads
 | `outcome.pattern` | empty | A regular expression. Its first group captures `done`, `needs-input`, or `failed`. Empty uses a `claude -p` call. |
 | `outcome.model` | `haiku` | The model of the `claude -p` call. |
 | `outcome.promptFile` | `outcome-prompt.txt` | The system prompt of the `claude -p` call. |
-| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of a second `claude -p` call. It turns the question of a session that waits for you into one short line without links, at most 60 characters, for the panel and the notification. Empty turns the call off. |
+| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of a second `claude -p` call. It reads the task of a session that waits for you and its last messages. It writes two short sentences without links, at most 160 characters, for the panel and the notification: where the work stands, and what the session waits for. Empty turns the call off. |
 
 ### Adapters
 

@@ -122,7 +122,7 @@ export const defaults = {
     pattern: '',
     model: 'haiku',
     promptFile: 'outcome-prompt.txt',
-    /** The prompt that turns what a waiting session asks into one short line for the panel. Empty turns the summary off. */
+    /** The prompt that sums up where a waiting session stands and what it waits for, for the panel. Empty turns the summary off. */
     summaryPromptFile: 'summary-prompt.txt'
   },
 

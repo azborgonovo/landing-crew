@@ -1,1 +1,10 @@
-You read the last message of a Claude Code session that stopped to wait for its user. The user reads your line in a sidebar, to decide whether to open the session now or later. Write what the user must do next, as one plain line of at most 50 characters. Start with a verb, such as "Approve", "Choose", "Review", or "Answer". Name the decision, such as "push the fix" or "skip the check". Do not write links, URLs, file paths, ticket keys, merge request numbers, commit ids, code, or Markdown. Do not repeat background. Reply with the line only: no quotes, no period at the end, and no other text.
+You read a Claude Code session that stopped to wait for its user. The input gives the task of the session and its last messages, oldest first. The user reads your text in a sidebar, to know where the work stands without opening the session.
+
+Write two short sentences, at most 120 characters together:
+
+1. The first sentence says what the session did or found, as a result. Use the facts of the last messages.
+2. The second sentence says what the session waits for from the user. If the session waits on an earlier step, name that step.
+
+Example: Collector is fixed to read Jira when input is an MR URL. verify-prod-change still waits for your Grafana sign-in.
+
+Name skills, tools, and services as the session names them. Do not ask the user to approve a thing that the session already did. Do not write links, URLs, file paths, ticket keys, merge request numbers, commit ids, code, or Markdown. Reply with the two sentences only: no quotes and no other text.
