@@ -50,10 +50,15 @@ test('focus reports a worker that has no terminal', async () => {
 })
 
 test('focus reports a switch that Orca refuses', async () => {
-  const { orca } = fakeOrca({ 'terminal switch': { ok: false, error: { code: 'terminal_handle_stale', message: 'the terminal is closed' } } })
-  const result = await focusSession('terminal:term_1', orca)
-  assert.equal(result.ok, false)
-  assert.match(result.error ?? '', /the terminal is closed/)
+  const { orca } = fakeOrca({ 'terminal switch': { ok: false, error: { code: 'unavailable', message: 'Orca is busy' } } })
+  assert.deepEqual(await focusSession('terminal:term_1', orca), { ok: false, error: 'Orca did not show the terminal of terminal:term_1: Orca is busy' })
+})
+
+test('focus reports a session whose terminal exited as closed', async () => {
+  for (const code of ['terminal_exited', 'terminal_handle_stale']) {
+    const { orca } = fakeOrca({ 'terminal switch': { ok: false, error: { code, message: code } } })
+    assert.deepEqual(await focusSession('terminal:term_1', orca), { ok: false, closed: true, error: 'The session of this run is closed.' })
+  }
 })
 
 test('open sessions are the handles whose terminal Orca still lists', async () => {

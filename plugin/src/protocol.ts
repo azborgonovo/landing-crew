@@ -79,7 +79,7 @@ declare module 'orca' {
     'inbox.complete': { input: { lease: string }; output: { ok: boolean; error?: string } }
     /** Starts one follow-only tick. The panel reloads when the tick rewrites the projections. */
     'inbox.follow': { output: { ok: boolean; error?: string } }
-    /** Brings the Orca terminal of a run to the front. */
-    'inbox.focus': { input: { handle: string }; output: { ok: boolean; error?: string } }
+    /** Brings the Orca terminal of a run to the front. `closed` says that Orca no longer has the terminal. */
+    'inbox.focus': { input: { handle: string }; output: { ok: boolean; closed?: boolean; error?: string } }
   }
 }

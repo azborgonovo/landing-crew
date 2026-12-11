@@ -148,6 +148,21 @@ test('a session that Orca cannot show gives an error', async () => {
   await view.unmount()
 })
 
+test('a session that closed after the panel loaded says so and loses its open button', async () => {
+  let closed = false
+  const h = mockHost({
+    requests: {
+      'inbox.status': () => ({ ...status, runs: status.runs.map((r) => (r.lease === 'l1' ? { ...r, session_open: !closed } : r)) }),
+      'inbox.focus': () => ((closed = true), { ok: false, closed: true, error: 'The session of this run is closed.' })
+    }
+  })
+  const view = await mount(panel, { host: h })
+  await view.press({ testId: 'session-l1' })
+  assert.ok(view.find({ text: 'The session of this run is closed.' }))
+  assert.equal(view.find({ testId: 'session-l1' }), null)
+  await view.unmount()
+})
+
 test('a step that waits to start shows in stuck units, and start answers its card', async () => {
   const answers: unknown[] = []
   const view = await mount(panel, { host: host({ 'inbox.answer': (input) => (answers.push(input), { ok: true }) }) })

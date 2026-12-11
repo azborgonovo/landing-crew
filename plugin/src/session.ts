@@ -16,10 +16,13 @@ export async function terminalOf(handle: string, orca: OrcaCall): Promise<Lookup
   return typeof terminal === 'string' && terminal ? { terminal } : { error: `no Orca terminal for the session ${handle}` }
 }
 
-export async function focusSession(handle: string, orca: OrcaCall): Promise<{ ok: boolean; error?: string }> {
+const GONE = new Set(['terminal_exited', 'terminal_handle_stale'])
+
+export async function focusSession(handle: string, orca: OrcaCall): Promise<{ ok: boolean; closed?: boolean; error?: string }> {
   const found = await terminalOf(handle, orca)
   if ('error' in found) return { ok: false, error: found.error }
   const out = await orca(['terminal', 'switch', '--terminal', found.terminal])
+  if (out.ok === false && GONE.has(out.error?.code)) return { ok: false, closed: true, error: 'The session of this run is closed.' }
   if (out.ok === false) return { ok: false, error: `Orca did not show the terminal of ${handle}: ${reason(out)}` }
   return { ok: true }
 }

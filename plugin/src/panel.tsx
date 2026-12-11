@@ -70,6 +70,8 @@ async function openLink(url: string): Promise<void> {
 async function openSession(handle: string): Promise<void> {
   try {
     const result = await plugin.request('inbox.focus', { handle })
+    // Closing a terminal does not rewrite the projections, so only a new status hides its button.
+    if (result.closed) await refresh()
     if (!result.ok) set(error, result.error ?? 'Orca did not show the session')
   } catch (err) {
     set(error, (err as Error).message)

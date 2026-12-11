@@ -84,7 +84,7 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 
 Each stuck unit has "Open MR" and "Open work item", for each one that it has. Orca asks you to allow a host on the first press.
 
-When the panel loads, the plugin asks Orca which terminals are open. If Orca does not answer, "Open session" shows on each run that has a session. If Orca then cannot show the terminal, the panel shows the reason. `orca plugin logs local.landing-crew` shows the reason of each press that failed.
+When the panel loads, the plugin asks Orca which terminals are open. If Orca does not answer, "Open session" shows on each run that has a session. If Orca then cannot show the terminal, the panel shows the reason. If you closed the terminal after the panel loaded, the panel says that the session is closed and reads the status again, so the button goes away. `orca plugin logs local.landing-crew` shows the reason of each press that failed.
 
 ## Answer the agents
 
