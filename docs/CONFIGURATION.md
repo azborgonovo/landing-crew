@@ -321,7 +321,7 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 | `jobTimeoutMin` | `90` | A session that works longer sends one notification. |
 | `blockedNotifyMin` | `30` | A step that waits this long for your own work on the branch sends one notification. |
 | `decisionExpiryMin` | `1440` | A step that waits to start, with no answer, is skipped after this many minutes. |
-| `automationsWorktree` | `~/code/gitlab.automations` | The Orca worktree where sessions start. The guard tests the calls in this folder. The report files of the runs go in its folder `.landing-crew/reports/`. |
+| `automationsWorktree` | `~/code/gitlab.automations` | The Orca worktree where sessions start. The plugin follows the agents in this folder. The report files of the runs go in its folder `.landing-crew/reports/`. |
 
 ### Code host
 
@@ -361,8 +361,6 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 |---|---|---|
 | `autonomy.promoteAfter` | `5` | Clean outcomes in a row that move a kind up one level, per repository and skill. |
 | `autonomy.precedentDays` | `90` | An answer applies again to the same kind and repository for this many days. It never applies to class 5 to 7. |
-| `autonomy.actionRules` | see `defaults.ts` | The tool calls that need a decision. Each rule has a `tool` pattern, a `pattern` on the command or a `path` pattern, a `class`, and a `reason`. A call of class 4 or more asks. |
-| `guardTtlSec` | `900` | The maximum age of the rules snapshot. The guard denies every call with an older snapshot. Keep it above the clock interval. |
 
 The class and the start level of each step are in [Steps](#steps). To make a step ask you each time, set its `autonomy.start` to `propose`. To let a step start with no notification, set it to `act`.
 

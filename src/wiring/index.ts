@@ -83,10 +83,8 @@ export function buildEngine(loaded: Config, dir: string): Engine {
       promoteAfter: config.autonomy.promoteAfter,
       precedentDays: config.autonomy.precedentDays,
       decisionExpiryMin: config.decisionExpiryMin,
-      actionRules: config.autonomy.actionRules,
-      guardTtlSec: config.guardTtlSec,
-      guardScope: [expandHome(config.automationsWorktree)]
     },
+    sessionScope: [expandHome(config.automationsWorktree)],
     dispatch: {
       steps: config.steps,
       maxRunning: config.maxRunning,

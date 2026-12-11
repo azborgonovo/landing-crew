@@ -8,7 +8,7 @@ landing-crew has three parts:
 
 - **The engine** in `src/`. A clock runs it every 5 minutes as `landing-crew tick`. It holds all the logic, and it names no product.
 - **The adapters** in `adapters/`. Each adapter is a program that talks to one product, such as GitLab or Orca. The engine runs it with one JSON request on stdin, and reads one JSON answer on stdout. [PORTS.md](PORTS.md) gives each contract.
-- **The Orca plugin** in `plugin/`. It holds the guard and the Landing crew panel. It reads files that the engine writes, and it calls the engine through the `landing-crew api` command. When an agent in the work folder changes status, it runs `landing-crew tick --follow-only`, so the engine sees a waiting session at once.
+- **The Orca plugin** in `plugin/`. It holds the Landing crew panel. It reads files that the engine writes, and it calls the engine through the `landing-crew api` command. When an agent in the work folder changes status, it runs `landing-crew tick --follow-only`, so the engine sees a waiting session at once.
 
 ## The modules of the engine
 
@@ -20,10 +20,10 @@ Each module is a folder in `src/`. A module imports another module only through 
 | Intake | `src/intake/` | Polls the sources, refuses bad answers, drops duplicates, and marks the signals that a run caused. |
 | Delivery | `src/delivery/` | Builds each work unit from the events, and finds its state and the evidence of the state. |
 | Steps | `src/steps/` | Plans the intents of the signal triggers and the state triggers of the steps. It reads the units of Delivery. Delivery does not read it. |
-| Autonomy | `src/autonomy/` | Gives each intent a verdict: act, act and report, propose, or wait. It opens decision cards and writes the guard rules. |
+| Autonomy | `src/autonomy/` | Gives each intent a verdict: act, act and report, propose, or wait. It opens decision cards. |
 | Dispatch | `src/dispatch/` | Starts a run for each approved intent through the runtime adapter, and follows each open run until it closes. |
 | Reconcile loop | `src/loop/` | Runs one tick: the lock, then Intake, the planner, Autonomy, and Dispatch, in that order. |
-| Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, guard approvals, pause, and stop. |
+| Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, pause, and stop. |
 
 These folders support the modules:
 
@@ -68,13 +68,13 @@ Only one process writes at a time. A writer takes the lock file `state/engine.lo
 1. The loop takes the lock. If the configuration has an error, the tick stops before it acts.
 2. Intake polls each enabled source with its last cursor. It adds a `signal.received` event for each new signal.
 3. The planner reads all events. Delivery finds the state of each unit. The step evaluator plans the intents of the signal triggers, then of the state triggers.
-4. Autonomy gives each intent a verdict, opens and closes decision cards, and writes `state/guard-rules.json`.
+4. Autonomy gives each intent a verdict, opens and closes decision cards. The loop writes `state/session-scope.json`.
 5. Dispatch sends each answer to its run, and follows each open run. Then it starts a run for each intent with the verdict act or act and report.
 6. The loop saves the projections and the time of the tick, and sends the notifications.
 
 A step that fails stops the tick. The events of the earlier steps stay in the log, and the next tick goes on from them.
 
-`landing-crew tick --follow-only` and `landing-crew close-finished` run steps 4 and 5 only. They write the guard rules, follow the open runs, and close finished runs. They read no signals and start no run.
+`landing-crew tick --follow-only` and `landing-crew close-finished` run steps 4 and 5 only. They follow the open runs, and close finished runs. They read no signals and start no run.
 
 ### The baseline
 
@@ -174,18 +174,6 @@ A decision card holds a question, the options `run` and `skip`, the default opti
 
 A run asks its questions in its own session, and you answer there. The engine makes no card for such a question, and it sends nothing to the run.
 
-### The guard
-
-Autonomy writes `state/guard-rules.json` on each tick, before Dispatch acts. The file holds rules only: no classes, trust, or precedent. Each rule has a match on the tool, the command or the path, and a verdict: allow, ask, or deny. The first rule that matches wins.
-
-The guard in the Orca plugin reads the file on each tool call of an agent in the automations worktree. It denies a call in these conditions:
-
-- The file is missing, cannot be read, has an unknown version, or is older than `guardTtlSec`.
-- The rule is deny.
-- The rule is ask. The reason tells the agent to explain the call in its session, and to end its turn. It also gives the command that you type to approve the call: `! landing-crew allow <guard-call>`. The `guard-call` is a hash of the tool and its input.
-
-`landing-crew allow` adds a `guard.allowed` event, and writes the snapshot at once. The snapshot then allows that exact call for 24 hours, and the agent repeats the call. The snapshot also denies an agent call to `landing-crew allow` or `landing-crew answer`, so an agent cannot approve its own call. [PORTS.md](PORTS.md#guard) gives the order of the rules. A command that you type with `!` is not a tool call, so the guard does not see it.
-
 ## Dispatch
 
 Dispatch takes a lease on a unit for each run. A unit has one lease at a time. Each run is one plain agent session, with the spec as its first prompt. Dispatch reads the step of each intent kind. The `run` of the step gives the spec. Dispatch fills `{url}` with the URL of the intent, and each other path with the value that the step evaluator found. A run can chain more than one kind in one session:
@@ -252,7 +240,7 @@ A step cannot turn off these notifications about the health of the engine or of 
 | `state/events.jsonl` | the engine | The event log. |
 | `state/projections/*.json` | the engine | The units, cards, runs, and health, for the API. |
 | `state/meta/*.json` | the engine | The cursors of the adapters and the time of the last tick. |
-| `state/guard-rules.json` | the engine | The guard rules snapshot. |
+| `state/session-scope.json` | the engine | The work folders whose agents the plugin follows. |
 | `state/adapters/` | the adapters | Their own files, such as the runs of the Orca adapter. `state/adapters/orca/sessions/` holds the saved Claude session of each closed run. |
 | `logs/landing-crew.log` | the engine | One line for each action. |
 | `logs/clock.log` | the clock job | The output of each tick. |

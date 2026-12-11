@@ -97,14 +97,6 @@ export function configErrors(config: Config): string[] {
   } catch {
     errors.push('tracker.keyPattern is not a regular expression')
   }
-  for (const rule of config.autonomy.actionRules) {
-    try {
-      new RegExp(rule.pattern ?? rule.path ?? '')
-      new RegExp(`^(${rule.tool})$`)
-    } catch {
-      errors.push(`autonomy.actionRules has a bad expression: ${rule.reason}`)
-    }
-  }
   // The runtime reads the end of every run, of any kind, with the model when no pattern is set.
   const usesModel = config.outcome.pattern === '' && !!config.adapters.runtime
   if (usesModel && !existsSync(codePath(config.outcome.promptFile))) {

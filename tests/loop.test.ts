@@ -6,7 +6,7 @@ import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { defaults, type Config } from '../src/config/index.ts'
 import type { Instant, Signal, SignalReceived } from '../src/core/index.ts'
-import { GUARD_RULES_FILE, tick, type Engine } from '../src/loop/index.ts'
+import { SESSION_SCOPE_FILE, tick, type Engine } from '../src/loop/index.ts'
 import type { InputPort } from '../src/ports/index.ts'
 import { LAST_TICK } from '../src/store/index.ts'
 import { buildEngine } from '../src/wiring/index.ts'
@@ -42,7 +42,7 @@ describe('Loop unit tests', () => {
     const e = engine({ inputs: [script([[needsRebase('s1', at(0))]])], runtime })
     await tick(e)
     assert.equal(runtime.ops('start').length, 0)
-    assert.ok(existsSync(e.store.publishedPath(GUARD_RULES_FILE)))
+    assert.deepEqual(JSON.parse(readFileSync(e.store.publishedPath(SESSION_SCOPE_FILE), 'utf8')), { workspaces: e.sessionScope })
     assert.equal(e.store.getMeta(LAST_TICK), at(0))
   })
 
@@ -74,7 +74,7 @@ describe('Loop unit tests', () => {
 
   test('step_error_stops_tick', async () => {
     const e = engine({ inputs: [script([[opened]])] })
-    const broken = { ...e, autonomy: { ...e.autonomy, actionRules: null as never } }
+    const broken = { ...e, steps: null as never }
     await assert.rejects(tick(broken))
     assert.equal(e.store.getMeta(LAST_TICK), undefined)
     assert.equal(existsSync(join(e.store.stateDir, 'engine.lock')), false)

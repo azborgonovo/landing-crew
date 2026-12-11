@@ -6,7 +6,7 @@ import { LAST_TICK, type Store } from '../store/index.ts'
 
 export type ApiAnswer = { ok: true; [key: string]: unknown } | { ok: false; error: string }
 
-export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'complete', 'allow', 'retry', 'repair_runtime'] as const
+export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'complete', 'retry', 'repair_runtime'] as const
 export type Call = (typeof CALLS)[number]
 
 export const PROJECTIONS = { units: 'units', cards: 'cards', runs: 'runs', health: 'health' } as const
@@ -19,9 +19,6 @@ export interface Health {
 const active = (u: UnitView): boolean =>
   u.next_intent !== null || u.stuck_since !== null || u.blocked !== null || u.paused ||
   ['IN_REVIEW', 'VERIFYING', 'REGRESSED'].includes(u.state)
-
-/** The hash that the guard gives a tool call: 16 hexadecimal characters. */
-const CALL_HASH = /^[0-9a-f]{16}$/
 
 /** Each run with the work item URL of its unit. */
 function runsWithItems(runs: RunView[], units: UnitView[]): (RunView & { item_url: string | null })[] {
@@ -94,11 +91,6 @@ export async function callApi(store: Store, call: string, args: Record<string, u
         if (!['DEPLOYED', 'VERIFYING'].includes(unit.state)) return fail(`retry plans the verify step again, but ${id} is at ${unit.state}`)
         return envelope('unit.retried', new Date().toISOString(), [], { unit: id })
       })
-    }
-    case 'allow': {
-      const call = String(args.call ?? '')
-      if (!CALL_HASH.test(call)) return fail(`${call} is not a guard call: give the 16 characters after guard-call`)
-      return write(store, () => envelope('guard.allowed', new Date().toISOString(), [], { call }))
     }
     case 'repair_runtime':
       return write(store, () => envelope('runtime.repaired', new Date().toISOString(), [], {}))

@@ -1,6 +1,6 @@
 // The default configuration. landing-crew.local.json in the data folder replaces any of these
 // keys: objects merge key by key, and every other value replaces the default.
-import type { ActionRule, Source, Step } from '../core/index.ts'
+import type { Source, Step } from '../core/index.ts'
 
 export const defaults = {
   /**
@@ -204,18 +204,7 @@ export const defaults = {
     /** Clean outcomes in a row that move a (kind, repository, skill) up one level. */
     promoteAfter: 5,
     /** An answer applies again to the same kind and repository for this many days, never to class 5 to 7. */
-    precedentDays: 90,
-    /** Tool calls that need a decision. `pattern` is a regular expression on the command or the path. */
-    actionRules: [
-      { tool: 'Bash', pattern: '\\bgit\\s+push\\b(?!.*--force-with-lease)(?=.*(\\s-f\\b|--force\\b))', class: 4, reason: 'force-push without a lease' },
-      { tool: 'Bash', pattern: '\\b(glab\\s+mr\\s+merge|gh\\s+pr\\s+merge)\\b', class: 5, reason: 'merge a change' },
-      { tool: 'Bash', pattern: '\\b(kubectl\\s+(apply|delete|rollout)|terraform\\s+apply|helm\\s+(upgrade|install))\\b', class: 6, reason: 'change production' },
-      { tool: 'Edit|Write|MultiEdit', path: '(^|/)migrations?/', class: 4, reason: 'database migration' },
-      { tool: 'Edit|Write|MultiEdit', path: '(^|/)(openapi|swagger)[^/]*\\.(ya?ml|json)$', class: 4, reason: 'API specification' },
-      { tool: 'Edit|Write|MultiEdit', path: '(^|/)(auth|authentication|authorization)(/|\\.)', class: 4, reason: 'auth code' },
-      { tool: 'Edit|Write|MultiEdit', path: '(^|/)(package\\.json|go\\.mod|requirements[^/]*\\.txt|pyproject\\.toml|[^/]+\\.csproj|Directory\\.Packages\\.props)$', class: 4, reason: 'dependencies' },
-      { tool: 'Edit|Write|MultiEdit', path: '(^|/)(\\.gitlab-ci\\.yml|\\.github/workflows/)', class: 4, reason: 'CI configuration' }
-    ] as ActionRule[]
+    precedentDays: 90
   },
 
   /** How the runtime tells a finished session from one that waits for you. */
@@ -227,9 +216,6 @@ export const defaults = {
     /** The prompt that sums up where a stopped session stands and what it waits for, for the panel. Empty turns the summary off. */
     summaryPromptFile: 'summary-prompt.txt'
   },
-
-  /** The guard rules snapshot older than this denies every call. Keep it above the clock interval. */
-  guardTtlSec: 900,
 
   /** The program of the runtime and notify ports: a path in this clone, or an absolute path. Empty turns the port off. */
   adapters: {

@@ -3,7 +3,7 @@
   "id": "landing-crew",
   "name": "Landing crew",
   "version": "0.1.0",
-  "description": "The guard and the decision inbox of the landing-crew delivery controller.",
+  "description": "The decision inbox of the landing-crew delivery controller.",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -11,12 +11,6 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
-    "hooks": [
-      {
-        "event": "agent.tool.before",
-        "onError": "deny"
-      }
-    ],
     "panels": [
       {
         "id": "landing-crew-inbox",

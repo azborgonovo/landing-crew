@@ -1,5 +1,5 @@
 // Blast classes, the trust ledger and precedent: what decides how far the tool may act alone.
-import { ms, minutes, type Envelope, type Instant, type Intent, type RunFinished, type RunStarted, type VerdictLevel, type ActionRule, type Step } from '../core/index.ts'
+import { ms, minutes, type Envelope, type Instant, type Intent, type RunFinished, type RunStarted, type VerdictLevel, type Step } from '../core/index.ts'
 
 export interface AutonomyPolicy {
   /** Each step gives the class and start level of its kind, and its run is the third part of a trust key. */
@@ -7,10 +7,6 @@ export interface AutonomyPolicy {
   promoteAfter: number
   precedentDays: number
   decisionExpiryMin: number
-  actionRules: ActionRule[]
-  guardTtlSec: number
-  /** The workspace folders whose agents the Guard covers. */
-  guardScope: string[]
 }
 
 /** From the least to the most autonomy. */
@@ -95,6 +91,3 @@ export function findPrecedent(kind: string, repo: string | null, cls: number, an
     && ms(now) - ms(a.at) <= minutes(policy.precedentDays * 1440)).at(-1)
   return match ? { decision: match.decision, at: match.at } : null
 }
-
-/** A tool call of class 4 or more stops for a decision. */
-export const verdictForClass = (cls: number): 'allow' | 'ask' => (cls >= 4 ? 'ask' : 'allow')

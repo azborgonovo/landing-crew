@@ -43,11 +43,10 @@ The test files follow the modules:
 | `tests/intake.test.ts` | The adapter client, the baseline, duplicates, and `caused_by`. |
 | `tests/delivery.test.ts` | The state of a unit and the intents. |
 | `tests/steps.test.ts` | The step evaluator, its operators and modifiers, and the plan of each scenario. |
-| `tests/autonomy.test.ts` | Verdicts, trust, precedent, cards, and the guard rules. |
+| `tests/autonomy.test.ts` | Verdicts, trust, precedent, and cards. |
 | `tests/dispatch.test.ts` | Leases, starts, and how a run is followed. |
 | `tests/loop.test.ts` | A whole tick, and the `tick` command. |
 | `tests/api.test.ts` | The Engine API. |
-| `tests/guard.test.ts` | The decision of the guard. |
 | `tests/adapters.test.ts` | The contract of each adapter. |
 | `tests/boundaries.test.ts` | The module boundaries, and that the engine names no product. |
 | `tests/cli.test.ts` | The `status` command. |

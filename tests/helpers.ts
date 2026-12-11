@@ -46,9 +46,6 @@ export const policy = (over: Partial<AutonomyPolicy> = {}): AutonomyPolicy => ({
   promoteAfter: 3,
   precedentDays: 90,
   decisionExpiryMin: 60,
-  actionRules: defaults.autonomy.actionRules,
-  guardTtlSec: 900,
-  guardScope: ['/work/automations'],
   ...over
 })
 

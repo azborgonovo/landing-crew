@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { buildSnapshot, judge, openCards, trustKey, trustLedger } from '../src/autonomy/index.ts'
+import { judge, openCards, trustKey, trustLedger } from '../src/autonomy/index.ts'
 import { checkCard, envelope, stableId, type DecisionCard, type Envelope, type Intent } from '../src/core/index.ts'
-import { matchSnapshot } from '../plugin/src/match.ts'
 import { at, policy, runFinished, runStarted, stepsWith } from './helpers.ts'
 
 const intent = (kind: string, over: Partial<Intent> = {}): Intent => ({
@@ -83,38 +82,6 @@ describe('Autonomy unit tests', () => {
 })
 
 describe('Autonomy contract tests', () => {
-  const snapshot = buildSnapshot([], at(0), policy())
-
-  test('snapshot_matches_schema', () => {
-    assert.equal(snapshot.version, 1)
-    assert.equal(snapshot.generated_at, at(0))
-    assert.equal(snapshot.ttl_s, 900)
-    for (const rule of snapshot.rules) assert.ok(['allow', 'ask', 'deny'].includes(rule.verdict))
-  })
-
-  test('snapshot_holds_no_policy_terms', () => {
-    assert.doesNotMatch(JSON.stringify(snapshot), /"class"|trust|precedent|act_and_report/)
-  })
-
-  test('snapshot_classifies_tool_calls', () => {
-    const cases: [{ tool: string; command?: string; path?: string }, string][] = [
-      [{ tool: 'Bash', command: 'git push --force origin feature' }, 'ask'],
-      [{ tool: 'Bash', command: 'git push --force-with-lease origin feature' }, 'allow'],
-      [{ tool: 'Bash', command: 'glab mr merge 12' }, 'ask'],
-      [{ tool: 'Bash', command: 'npm test' }, 'allow'],
-      [{ tool: 'Edit', path: 'db/migrations/0001_init.sql' }, 'ask'],
-      [{ tool: 'Write', path: 'api/openapi.yaml' }, 'ask'],
-      [{ tool: 'Edit', path: 'src/auth/login.ts' }, 'ask'],
-      [{ tool: 'Edit', path: 'package.json' }, 'ask'],
-      [{ tool: 'Edit', path: '.gitlab-ci.yml' }, 'ask'],
-      [{ tool: 'Edit', path: 'src/app.ts' }, 'allow']
-    ]
-    for (const [a, expected] of cases) {
-      const fromGuard = matchSnapshot(snapshot, { tool: a.tool, command: a.command ?? '', path: a.path ?? '', call: 'x' }).verdict
-      assert.equal(fromGuard, expected, JSON.stringify(a))
-    }
-  })
-
   test('card_matches_schema', () => {
     const out = judge([intent('merge')], [], at(0), policy())
     const opened = out.events.find((e) => e.type === 'decision.opened')!
@@ -184,24 +151,5 @@ describe('Autonomy behavior tests', () => {
     const events = outcomes('address-comments', 'gitlab.example/g/app', ['succeeded', 'succeeded', 'succeeded'])
     assert.equal(judge([intent('address-comments')], events, at(10), p).verdicts[0]!.level, 'act_and_report')
     assert.equal(judge([intent('address-comments', { repo: 'gitlab.example/g/other' })], events, at(10), p).verdicts[0]!.level, 'propose')
-  })
-
-  test('a call that you allowed becomes an allow rule for 24 hours', () => {
-    const allowed = [envelope('guard.allowed', at(0), [], { call: '0123456789abcdef' })]
-    const rule = buildSnapshot(allowed, at(10), policy()).rules[1]!
-    assert.deepEqual(rule.match, { call: '0123456789abcdef' })
-    assert.equal(rule.verdict, 'allow')
-    assert.ok(!buildSnapshot(allowed, at(24 * 60 + 1), policy()).rules.some((r) => r.match.call))
-  })
-
-  test('an agent that runs the approval command is denied before any allowed call', () => {
-    const s = buildSnapshot([envelope('guard.allowed', at(0), [], { call: '0123456789abcdef' })], at(1), policy())
-    const first = s.rules[0]!
-    assert.equal(first.verdict, 'deny')
-    for (const command of ['landing-crew allow 0123456789abcdef', '~/code/landing-crew/bin/landing-crew answer c1 run',
-      'bin/landing-crew api allow \'{"call":"0123456789abcdef"}\'']) {
-      assert.match(command, new RegExp(first.match.args_pattern!), command)
-    }
-    assert.doesNotMatch('landing-crew status', new RegExp(first.match.args_pattern!))
   })
 })

@@ -12,7 +12,6 @@ The documents of landing-crew use each of these words with one meaning only.
 | Engine | The code in `src/`. It holds all the logic, and it names no product. |
 | Event log | The file `state/events.jsonl`. The engine only adds lines to it, and finds all its state from it. |
 | Goal | The state of a work unit where landing-crew stops working on it. |
-| Guard | The part of the Orca plugin that checks each tool call of an agent before the call runs. |
 | Intent | A plan to run one step on one target. Autonomy gives each intent a verdict. |
 | Lease | The hold of one run on one work unit. A unit has one lease at a time. |
 | Manifest | The `source.json` file that declares the signal kinds of a source and their data fields. |

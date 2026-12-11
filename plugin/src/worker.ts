@@ -1,13 +1,13 @@
-// The plugin worker: the Guard hook on every agent tool call, and the requests of the inbox panel,
-// which it answers through the landing-crew command, because panels have no file or network access.
+// The plugin worker: it follows agent status changes, and answers the requests of the inbox panel,
+// through the landing-crew command, because panels have no file or network access.
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { decide, inScope, MAX_REASON, readSnapshot, workspacePath } from './guard.ts'
 import type { Status } from './protocol.ts'
+import { inScope, readScope, SCOPE_FILE, workspacePath } from './scope.ts'
 import { focusSession, openSessions } from './session.ts'
 import { watchFolder, type FolderWatch } from './watch.ts'
 
@@ -25,10 +25,6 @@ export function commandEnv(env: NodeJS.ProcessEnv, orca: string, data: string): 
   const path = env.PATH ?? ''
   return { ...env, LANDING_CREW_DATA: data, ...(folder && !path.split(delimiter).includes(folder) ? { PATH: path ? `${folder}${delimiter}${path}` : folder } : {}) }
 }
-const quote = (text: string) => (/^[\w@%+=:,./~-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`)
-/** The command that the developer types in a session to approve a call that the guard stopped. */
-const allowCommand = () =>
-  `${resolve(dataDir()) === resolve(clone()) ? '' : `LANDING_CREW_DATA=${quote(dataDir())} `}${quote(cli())} allow`
 
 function folderProblem(): string | null {
   if (existsSync(cli())) return null
@@ -131,23 +127,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     projections?.close()
     projections = watchFolder(join(dataDir(), 'state', 'projections'), () => orca.panels.post('inbox.changed', {}))
   }
-  // A settings read that fails keeps the defaults, so the hook still decides.
+  // A settings read that fails keeps the defaults.
   const ready = loadSettings(orca).catch(() => undefined).then(watchProjections)
   orca.settings.onDidChange(() => void loadSettings(orca).catch(() => undefined).then(watchProjections))
-
-  orca.hooks.on('agent.tool.before', async (event) => {
-    await ready
-    const snapshot = readSnapshot(join(dataDir(), 'state', 'guard-rules.json')) as { scope?: { workspaces?: string[] } } | null
-    if (snapshot?.scope?.workspaces) knownScope = snapshot.scope.workspaces
-    const decision = decide(event, snapshot, Date.now(), knownScope, allowCommand())
-    return decision.deny ? { deny: decision.deny.slice(0, MAX_REASON) } : undefined
-  })
 
   // The engine sees that a session waits or works again only when it follows the runs.
   orca.events.on('agent.status.changed', async (event) => {
     await ready
-    const snapshot = readSnapshot(join(dataDir(), 'state', 'guard-rules.json')) as { scope?: { workspaces?: string[] } } | null
-    const scope = snapshot?.scope?.workspaces ?? knownScope
+    const read = readScope(join(dataDir(), 'state', SCOPE_FILE))
+    if (read) knownScope = read
+    const scope = knownScope
     if (scope && inScope(workspacePath(event.workspaceId), scope)) followSoon()
   })
 

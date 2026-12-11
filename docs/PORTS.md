@@ -198,21 +198,13 @@ The adapter is `adapters/notify/main.ts`. It shows a notification on macOS and L
 
 The clock runs `landing-crew tick` every 5 minutes. `adapters/clock/install.ts` writes a launchd job on macOS. On other systems, it prints the job to add. The clock has no JSON contract.
 
-## Guard
+## Session scope
 
-The engine writes `state/guard-rules.json` on each tick. The guard reads it on each tool call.
+The engine writes `state/session-scope.json` on each tick. The plugin reads it when an agent changes status.
 
 | Field | Meaning |
 |---|---|
-| `version` | `1`. The guard denies every call in scope for another version. |
-| `generated_at` | The UTC time of the tick. |
-| `ttl_s` | The maximum age of the file. The guard denies every call in scope for an older file. |
-| `scope.workspaces` | The folders whose agents the guard tests. |
-| `rules` | The rules, in order. The first rule that matches wins. |
-
-A rule is `{ "match": { "tool", "args_pattern", "path_pattern", "call" }, "verdict", "reason" }`. Each match field is optional, and each given field must match. `tool`, `args_pattern`, and `path_pattern` are regular expressions. `call` is the hash of one exact tool call. `verdict` is `allow`, `ask`, or `deny`. A call that no rule matches is denied.
-
-The rules come in this order: a deny rule for an agent call to `landing-crew allow` or `landing-crew answer`, an allow rule for each call that you allowed in the last 24 hours, the rules of `autonomy.actionRules`, and an allow rule for every other call.
+| `workspaces` | The folders whose agents the engine follows. A status change of an agent in one of them starts `landing-crew tick --follow-only`. |
 
 ## Engine API
 
@@ -229,5 +221,4 @@ The panel and the CLI call the Engine API through `landing-crew api <call> [json
 | `retry` | `unit`, a unit at `DEPLOYED` or `VERIFYING` | `event` |
 | `stop` | `lease` | `event` |
 | `complete` | `lease`, a run with the status `review` | `event` |
-| `allow` | `call`, the 16 hexadecimal characters of a `guard-call` | `event` |
 | `repair_runtime` | none | `event` |

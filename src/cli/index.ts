@@ -15,7 +15,6 @@ const USAGE = `Usage: landing-crew <command>
   status [--json] [--all]      Show the units, the decisions and the sessions.
   decisions                    Show the open decision cards.
   answer <card> <option>       Answer a decision card.
-  allow <guard-call>           Allow one tool call that the guard stopped. Type it in the session as ! landing-crew allow <guard-call>.
   pause <unit> | resume <unit> Stop or restart the planning for one unit.
   retry <unit>                 Plan the verify step of a deployed unit again, on the next tick.
   stop <lease>                 Stop one session on the next tick.
@@ -159,15 +158,6 @@ export async function main(argv: string[]): Promise<number> {
     case 'answer': {
       if (args.length !== 2) return fail('Usage: landing-crew answer <card> <option>')
       return done(await api('answer', { id: await cardId(args[0]!), option: args[1], by: 'cli' }))
-    }
-    case 'allow': {
-      if (args.length !== 1) return fail('Usage: landing-crew allow <guard-call>')
-      const answer = await api('allow', { call: args[0] })
-      if (!answer.ok) return fail(answer.error)
-      // The guard reads the rules file, so write it now and not on the next tick.
-      await tick(engine, { followOnly: true, lockWaitMs: 60_000 })
-      process.stdout.write(`Allowed the call ${args[0]} for 24 hours. Tell the agent to repeat it.\n`)
-      return 0
     }
     case 'pause':
     case 'resume':

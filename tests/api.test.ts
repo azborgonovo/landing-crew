@@ -94,13 +94,6 @@ describe('Engine API behavior tests', () => {
     assert.match((await callApi(store, 'complete', { lease: 'l9' }) as { error: string }).error, /no open run/)
   })
 
-  test('allow records one guard call, and refuses text that is not a call hash', async () => {
-    const store = await storeWith([])
-    assert.deepEqual(await callApi(store, 'allow', { call: '0123456789abcdef' }), { ok: true, event: 'guard.allowed' })
-    assert.deepEqual(store.read().at(-1)!.payload, { call: '0123456789abcdef' })
-    assert.match((await callApi(store, 'allow', { call: 'rm -rf /' }) as { error: string }).error, /is not a guard call/)
-  })
-
   test('status gives each run the work item of its unit', async () => {
     const item = { key: 'PROJ-1', url: 'https://tracker.example/browse/PROJ-1', title: 'A thing' }
     const store = await storeWith([

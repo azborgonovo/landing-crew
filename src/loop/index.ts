@@ -1,7 +1,7 @@
 // One tick: take the Store lock, run Intake, Delivery, Autonomy and Dispatch in that order, and
 // append the events of each step before the next one reads them. A step that fails stops the tick.
 import { type Envelope, type Instant, type Intent, type Step } from '../core/index.ts'
-import { buildSnapshot, judge, type AutonomyPolicy } from '../autonomy/index.ts'
+import { judge, type AutonomyPolicy } from '../autonomy/index.ts'
 import type { DeliveryConfig } from '../delivery/index.ts'
 import { dispatch, type DispatchConfig } from '../dispatch/index.ts'
 import { intake } from '../intake/index.ts'
@@ -15,6 +15,8 @@ export interface Engine {
   delivery: DeliveryConfig
   steps: Record<string, Step>
   autonomy: AutonomyPolicy
+  /** The work folders whose agents the plugin follows. */
+  sessionScope: string[]
   dispatch: DispatchConfig
   inputs: InputPort[]
   runtime: RuntimePort | null
@@ -35,7 +37,8 @@ export interface TickResult {
   appended: number
 }
 
-export const GUARD_RULES_FILE = 'guard-rules.json'
+/** The plugin reads this file to tell which agent status changes belong to a run. */
+export const SESSION_SCOPE_FILE = 'session-scope.json'
 
 export async function tick(engine: Engine, options: TickOptions = {}): Promise<TickResult> {
   const { store } = engine
@@ -79,8 +82,7 @@ async function runSteps(engine: Engine, options: TickOptions): Promise<TickResul
   const judged = judge(intents, events, now, engine.autonomy, { planned: !options.followOnly })
   judged.warnings.forEach(log)
   add(judged.events)
-  // The Guard reads the rules before Dispatch sends any answer, so an approved call passes at once.
-  store.publish(GUARD_RULES_FILE, buildSnapshot(events, now, engine.autonomy))
+  store.publish(SESSION_SCOPE_FILE, { workspaces: engine.sessionScope })
 
   const dispatchConfig = options.closeAfterIdleMin === undefined
     ? engine.dispatch

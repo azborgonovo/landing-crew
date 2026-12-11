@@ -155,7 +155,7 @@ export class Store {
     this.writeJson(join('meta', `${encodeURIComponent(key)}.json`), value)
   }
 
-  /** Writes a file that another process reads, such as the guard rules. Readers never see half of it. */
+  /** Writes a file that another process reads, such as the session scope. Readers never see half of it. */
   publish(name: string, value: unknown): string {
     return this.writeJson(name, value)
   }

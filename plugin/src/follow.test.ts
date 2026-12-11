@@ -12,9 +12,7 @@ function fakeClone(): { clone: string; calls: () => string[] } {
   const clone = mkdtempSync(join(tmpdir(), 'lc-clone-'))
   mkdirSync(join(clone, 'bin'))
   mkdirSync(join(clone, 'state'))
-  writeFileSync(join(clone, 'state', 'guard-rules.json'), JSON.stringify({
-    version: 1, generated_at: new Date().toISOString(), ttl_s: 900, scope: { workspaces: [scope] }, rules: []
-  }))
+  writeFileSync(join(clone, 'state', 'session-scope.json'), JSON.stringify({ workspaces: [scope] }))
   const log = join(clone, 'calls.txt')
   writeFileSync(join(clone, 'bin', 'landing-crew'),
     `require('fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + '\\n')\n`)

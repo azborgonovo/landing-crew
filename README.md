@@ -28,7 +28,6 @@ You spend your time on the work with the most impact, and the agents do the deli
 - **One loop for the full delivery.** From the work item to production.
 - **Skills do the work.** You choose the skill for each step.
 - **Trust that you give step by step.** Risky steps always wait for you.
-- **A guard on each tool call.** Risky agent calls, such as a force-push, stop before they run.
 - **Your work comes first.** No session starts on a branch with your uncommitted work.
 - **A panel in Orca.** See each agent at work, and open its session, MR, or work item.
 
@@ -94,14 +93,13 @@ Each capability is a step in the configuration. You can change the skill of a st
 
 ### You stay in control
 
-Each step has a blast class from 1 to 7, which tells how far a mistake reaches. A step of class 5 or higher always waits for your answer in the panel. A step of a lower class earns trust after clean outcomes. The guard stops a risky tool call of an agent, such as a force-push, until you approve it. [Answer the agents](docs/OPERATIONS.md#answer-the-agents) tells how.
+Each step has a blast class from 1 to 7, which tells how far a mistake reaches. A step of class 5 or higher always waits for your answer in the panel. A step of a lower class earns trust after clean outcomes. Your Claude Code permission rules and hooks apply to each session. [Limit what an agent can do](docs/OPERATIONS.md#limit-what-an-agent-can-do) tells how.
 
 ## Commands
 
 ```sh
 landing-crew status                  # the open sessions, the steps that wait to start, and the active units
 landing-crew answer <card> run|skip  # start or skip a step that waits
-landing-crew allow <guard-call>      # approve one tool call that the guard stopped
 landing-crew pause <unit>            # stop the planning for one unit (resume <unit> starts it again)
 ```
 

@@ -282,10 +282,3 @@ export interface DecisionAnswered {
   by: string
 }
 
-export interface ActionRule {
-  tool: string
-  pattern?: string
-  path?: string
-  class: number
-  reason: string
-}
