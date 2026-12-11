@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
-import { CODE_DIR, configErrors, dataDir, loadConfig, toolPathFile } from '../../src/config/index.ts'
+import { CODE_DIR, configErrors, configWarnings, dataDir, enabledKinds, loadConfig, toolPathFile } from '../../src/config/index.ts'
 
 const LABEL = 'local.landing-crew'
 const INTERVAL_SEC = 300
@@ -20,7 +20,7 @@ const which = (tool: string): string | null => {
   return r.status === 0 ? r.stdout.split(/\r?\n/)[0]!.trim() : null
 }
 
-const on = (kind: string) => config.enabledKinds.includes(kind)
+const on = (kind: string) => enabledKinds(config.steps).includes(kind)
 const required = ['git', 'glab']
 if (config.adapters.runtime?.includes('orca')) required.push('orca')
 if (config.adapters.runtime && !config.outcome.pattern) required.push('claude')
@@ -41,6 +41,7 @@ function check(): number {
     process.stderr.write(`${message}\n`)
     failed = 1
   }
+  for (const warning of configWarnings(config)) process.stderr.write(`Warning: ${warning}\n`)
   for (const error of configErrors(config)) fail(`The configuration cannot work: ${error}`)
   if (!config.codeHost.group) fail('Set codeHost.group in landing-crew.local.json')
   if (spawnSync('glab', ['auth', 'status'], { stdio: 'ignore' }).status !== 0) fail('glab is not logged in. Run: glab auth login')

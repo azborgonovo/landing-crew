@@ -42,6 +42,7 @@ The test files follow the modules:
 | `tests/store.test.ts` | The event log, the lock, and the projections. |
 | `tests/intake.test.ts` | The adapter client, the baseline, duplicates, and `caused_by`. |
 | `tests/delivery.test.ts` | The state of a unit and the intents. |
+| `tests/steps.test.ts` | The step evaluator, its operators and modifiers, and the plan of each scenario. |
 | `tests/autonomy.test.ts` | Verdicts, trust, precedent, cards, and the guard rules. |
 | `tests/dispatch.test.ts` | Leases, starts, and how a run is followed. |
 | `tests/loop.test.ts` | A whole tick, and the `tick` command. |
@@ -51,6 +52,16 @@ The test files follow the modules:
 | `tests/boundaries.test.ts` | The module boundaries, and that the engine names no product. |
 | `tests/cli.test.ts` | The `status` command. |
 | `tests/config.test.ts` | The configuration, and the saved tool folders. |
+
+`tests/scenarios.ts` holds the event logs of the delivery tests, by name. `tests/fixtures/scenario-plans.json` holds the expected plan of each scenario: the intent ids, kinds and signals, the events, and the next step of each unit. The scenario tests in `tests/steps.test.ts` plan each scenario, with the default steps and with the late steps on, and require the expected plan.
+
+If you change a behavior on purpose, write the new plans into the file, and read its diff before you commit it:
+
+```sh
+UPDATE_EXPECTED=1 node --test tests/steps.test.ts
+```
+
+If you move a trigger of a default step from the code to its `on`, add scenarios for its conditions first. Do not put an event of a real log in a scenario.
 
 ## Add a test
 

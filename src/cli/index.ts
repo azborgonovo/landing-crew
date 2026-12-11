@@ -1,5 +1,5 @@
-// The landing-crew command. Every command except tick, close-finished and tail goes through the
-// Engine API, so it reads no Store file itself. Status also asks the runtime for untracked sessions.
+// The landing-crew command. Every command except tick, close-finished, tail and config goes through
+// the Engine API, so it reads no Store file itself. Status also asks the runtime for untracked sessions.
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { callApi, type ApiAnswer } from '../api/index.ts'
@@ -24,6 +24,7 @@ const USAGE = `Usage: landing-crew <command>
   tail <lease> [lines]         Print the end of one session.
   api <call> [json]            Call the Engine API and print its JSON answer.
   install [--check | --print]  Install the clock job, check the tools, or print the job.
+  config --print               Print the effective configuration as JSON.
   repair-runtime               Start sessions again after a runtime failure was fixed.`
 
 const print = (value: unknown) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
@@ -109,6 +110,11 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   const config = loadConfig(dir)
+  if (command === 'config') {
+    if (args[0] !== '--print') return fail('Usage: landing-crew config --print')
+    print(config)
+    return 0
+  }
   const engine = buildEngine(config, dir)
   const api = async (call: string, callArgs: Record<string, unknown> = {}) => callApi(engine.store, call, callArgs)
   const cardId = async (prefix: string) => {

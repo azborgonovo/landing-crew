@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type Verdict } from '../src/core/index.ts'
-import { dispatch, readLeases, runViews, type DispatchConfig } from '../src/dispatch/index.ts'
-import { at, change, dispatchConfig, FakeRuntime, recv, runCompleted, runFinished, runStarted } from './helpers.ts'
+import { defaults } from '../src/config/index.ts'
+import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type StepMoment, type Verdict } from '../src/core/index.ts'
+import { chain, dispatch, readLeases, runViews, specFor, type DispatchConfig } from '../src/dispatch/index.ts'
+import { at, change, dispatchConfig, FakeRuntime, recv, runCompleted, runFinished, runStarted, stepsWith } from './helpers.ts'
 
 const c = change()
 
@@ -77,7 +79,7 @@ describe('Dispatch unit tests', () => {
   })
 
   test('skill_from_configuration', async () => {
-    const r = await run({ intents: [intent('rebase')], config: { skills: { rebase: '/my-rebase {url} now' } } })
+    const r = await run({ intents: [intent('rebase')], config: { steps: stepsWith({ rebase: { run: '/my-rebase {url} now' } }) } })
     const spec = (r.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec
     assert.match(spec, new RegExp(`^/my-rebase ${c.url} now`))
   })
@@ -88,11 +90,78 @@ describe('Dispatch unit tests', () => {
     assert.match(spec, /^Run `\/update-branch .*`, then run `\/fix-failing-pipeline .*`\./)
   })
 
+  test('a step of your own sorts into the chain by its order', async () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url}', session: 'chain', order: 15 } })
+    assert.deepEqual(chain(['address-comments', 'fix-ci', 'my-step', 'rebase'], dispatchConfig({ steps })), ['rebase', 'my-step', 'fix-ci', 'address-comments'])
+  })
+
+  test('a step of your own with session alone never chains', async () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url}', session: 'alone', order: 15 } })
+    const config = dispatchConfig({ steps })
+    assert.deepEqual(chain(['fix-ci', 'my-step', 'rebase'], config), ['rebase'])
+    assert.deepEqual(chain(['fix-ci', 'my-step'], config), ['my-step'])
+    const r = await run({ intents: [intent('my-step'), intent('fix-ci')], config: { steps } })
+    assert.equal((r.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec, `/my-step ${c.url}`)
+  })
+
+  test('a prompt gets {url} and each path of its intent from vars, and keeps any other placeholder', async () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url} {signal.data.env} {signal.data.other}', session: 'alone' } })
+    const r = await run({ intents: [intent('my-step', { vars: { 'signal.data.env': 'staging' } })], config: { steps } })
+    assert.equal((r.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec, `/my-step ${c.url} staging {signal.data.other}`)
+  })
+
+  test('a value of a signal in a prompt has each backtick replaced with a single quote, so it cannot close a code span of a chain', async () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url} {signal.data.title}', order: 15 } })
+    const r = await run({ intents: [intent('my-step', { vars: { 'signal.data.title': 'Fix `npm ci`' } }), intent('fix-ci')], config: { steps } })
+    assert.equal((r.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec,
+      `Run \`/my-step ${c.url} Fix 'npm ci'\`, then run \`/fix-failing-pipeline ${c.url}\`.`)
+  })
+
+  test('the url in a prompt keeps its backticks', () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url}' } })
+    assert.equal(specFor(['my-step'], 'https://x.example/`a`', dispatchConfig({ steps })), '/my-step https://x.example/`a`')
+  })
+
+  test('a run takes the label of each intent, or its kind, in the order of the chain', async () => {
+    const r = await run({ intents: [intent('fix-ci'), intent('rebase', { label: 'Rebase onto main' })] })
+    const started = r.out.find((e) => e.type === 'run.started')!
+    assert.equal((started.payload as { label: string }).label, 'Rebase onto main + fix-ci')
+    assert.equal(runViews([started])[0]!.label, 'Rebase onto main + fix-ci')
+    assert.equal(runViews([runStarted('l1', c.ref, ['rebase', 'fix-ci'], [])])[0]!.label, 'rebase + fix-ci')
+  })
+
   test('a review starts alone, with its bare slash command as the first prompt', async () => {
     const review = intent('review', { unit: `review:${c.ref}` })
     const r = await run({ intents: [review] })
     assert.deepEqual(r.runtime!.ops('start')[0]!.args[0], {
       spec: `/pr-review ${c.url} comments-only`, workdir: dispatchConfig().workdir, title: `review ${c.url}`
+    })
+  })
+
+  test('with a report folder, the spec asks for a report at a file of the run, and the start gets that file', async () => {
+    const r = await run({ intents: [intent('fix-ci')], config: { reportDir: '/data/reports' } })
+    const start = r.runtime!.ops('start')[0]!.args[0] as { spec: string; report_path: string }
+    assert.equal(start.report_path, join('/data/reports', `${lease(r.out)}.json`))
+    assert.ok(start.spec.startsWith(`/fix-failing-pipeline ${c.url}\n\n`))
+    const sentence = start.spec.slice(start.spec.indexOf('\n\n') + 2)
+    assert.ok(sentence.includes(start.report_path))
+    assert.match(sentence, /"status".*"summary".*"question".*"evidence".*"facts"/)
+    assert.doesNotMatch(sentence, /orca|claude|gitlab|jira/i)
+    assert.equal((r.out.find((e) => e.type === 'run.started')!.payload as { spec: string }).spec, start.spec)
+  })
+
+  test('with a report folder, a bare run keeps its slash command alone, and gets no report file', async () => {
+    const review = intent('review', { unit: `review:${c.ref}` })
+    const r = await run({ intents: [review], config: { reportDir: '/data/reports' } })
+    assert.deepEqual(r.runtime!.ops('start')[0]!.args[0], {
+      spec: `/pr-review ${c.url} comments-only`, workdir: dispatchConfig().workdir, title: `review ${c.url}`
+    })
+  })
+
+  test('without a report folder, the spec asks for no report', async () => {
+    const r = await run({ intents: [intent('fix-ci')] })
+    assert.deepEqual(r.runtime!.ops('start')[0]!.args[0], {
+      spec: `/fix-failing-pipeline ${c.url}`, workdir: dispatchConfig().workdir, title: `fix-ci ${c.url}`
     })
   })
 
@@ -230,6 +299,51 @@ describe('Dispatch contract tests', () => {
     assert.equal(runViews([...events, ...first.out])[0]!.summary, null)
   })
 
+  const report = {
+    status: 'succeeded' as const, summary: 'Fixed the lint error and pushed 1 commit.',
+    evidence: [{ label: 'Pipeline 9', url: 'https://gitlab.example/my-group/app/-/pipelines/9' }], facts: { traffic: 'none' }
+  }
+
+  test('a finished run keeps its report, and the run view shows its summary and evidence', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded', evidence: report.summary, report })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    const finished = first.out.find((e) => e.type === 'run.finished')!
+    assert.deepEqual((finished.payload as { report: unknown }).report, report)
+    const view = runViews([...events, ...first.out])[0]!
+    assert.equal(view.summary, report.summary)
+    assert.deepEqual(view.evidence, report.evidence)
+  })
+
+  test('a question from a report: the run view shows the summary and the evidence of the report', async () => {
+    const runtime = new FakeRuntime()
+    const asks = { status: 'needs_input' as const, summary: 'The fix is ready.', question: 'Push it?', evidence: report.evidence }
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'report:1', text: 'Push it?', summary: asks.summary }, report: asks })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    assert.deepEqual((first.out[0]!.payload as { report: unknown }).report, asks)
+    const view = runViews([...events, ...first.out])[0]!
+    assert.equal(view.summary, 'The fix is ready.')
+    assert.deepEqual(view.evidence, report.evidence)
+  })
+
+  test('a run with no report has no evidence and no summary in the run view while it works', async () => {
+    const view = runViews([runStarted('l1', c.ref, ['fix-ci'], [])])[0]!
+    assert.deepEqual(view.evidence, [])
+    assert.equal(view.summary, null)
+  })
+
+  test('a report in an unknown shape is left out of the run events', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded', evidence: 'done', report: { status: 'done' } as never })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    const finished = first.out.find((e) => e.type === 'run.finished')!
+    assert.equal((finished.payload as { report?: unknown }).report, undefined)
+    assert.deepEqual(runViews([...events, ...first.out])[0]!.evidence, [])
+  })
+
   test('a run that works again after its question shows no question', async () => {
     const events = [runStarted('l1', c.ref, ['fix-ci'], []),
       envelope('run.needs_input', at(1), ['lease:l1'], { lease: 'l1', unit: c.ref, url: null, question_id: 'q1', text: 'Push?' }),
@@ -271,6 +385,59 @@ describe('Dispatch boundary tests', () => {
   test('follow_only_starts_nothing', async () => {
     const r = await run({ intents: [intent('rebase')], followOnly: true })
     assert.equal(r.runtime!.ops('start').length, 0)
+  })
+})
+
+describe('Notifications of a run', () => {
+  const ended = async (kinds: string[], poll: Parameters<FakeRuntime['polls']['set']>[1], notify: StepMoment[] | undefined) => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', poll)
+    const steps = stepsWith(Object.fromEntries(kinds.map((k) => [k, { show: { notify } }])))
+    const r = await run({ events: [runStarted('l1', c.ref, kinds, [], { url: c.url })], runtime, config: { steps } })
+    return r.out.filter((e) => e.type === 'notice.requested').map((e) => (e.payload as { title: string }).title)
+  }
+  const done = { state: 'done', outcome: 'succeeded' } as const
+  const failed = { state: 'done', outcome: 'failed', evidence: 'tests fail' } as const
+
+  test('a finished run notifies you when a step of the run has finished in its show.notify', async () => {
+    assert.deepEqual(await ended(['rebase'], done, ['finished']), ['Claude rebase finished'])
+    assert.deepEqual(await ended(['rebase'], done, ['failed']), [])
+    assert.deepEqual(await ended(['rebase'], done, undefined), [])
+    assert.deepEqual(await ended(['address-comments'], done, ['finished']), ['Claude address-comments waits for your review'])
+  })
+
+  test('a failed run notifies you when a step of the run has failed in its show.notify', async () => {
+    assert.deepEqual(await ended(['fix-ci'], failed, ['failed']), ['Claude fix-ci needs you'])
+    assert.deepEqual(await ended(['fix-ci'], failed, ['finished']), [])
+  })
+
+  test('the moments of each step of a chained run count', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', done)
+    const steps = stepsWith({ rebase: { show: { notify: [] } }, 'fix-ci': { show: { notify: ['finished'] } } })
+    const r = await run({ events: [runStarted('l1', c.ref, ['rebase', 'fix-ci'], [], { url: c.url })], runtime, config: { steps } })
+    assert.deepEqual(r.types, ['run.finished', 'notice.requested'])
+  })
+
+  test('a run notifies you at its start when a step of the run lists started and the verdict is act_and_report', async () => {
+    const started = async (notify: StepMoment[], level: Verdict['level']) => {
+      const i = intent('rebase')
+      const r = await run({ intents: [i], verdicts: act([i], level), config: { steps: stepsWith({ rebase: { show: { notify } } }) } })
+      return r.out.filter((e) => e.type === 'notice.requested').map((e) => (e.payload as { title: string }).title)
+    }
+    assert.deepEqual(await started(['started'], 'act_and_report'), ['Claude rebase started'])
+    assert.deepEqual(await started(['finished', 'failed'], 'act_and_report'), [])
+    assert.deepEqual(await started(['started'], 'act'), [])
+  })
+
+  test('a step cannot turn off the notification of a question', async () => {
+    assert.deepEqual(await ended(['fix-ci'], { state: 'needs_input', question: { id: 'q1', text: 'Push?' } }, []), ['Claude fix-ci needs you'])
+  })
+
+  test('the default steps keep the notifications of a started, a finished and a failed run', async () => {
+    for (const kind of ['review', 'rebase', 'fix-ci', 'address-comments', 'triage', 'verify', 'release', 'announce', 'close', 'open-regression']) {
+      assert.deepEqual(defaults.steps[kind]!.show?.notify, ['started', 'finished', 'failed'], kind)
+    }
   })
 })
 

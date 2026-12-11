@@ -1,0 +1,4607 @@
+{
+ "the default steps": {
+  "an item with one of two MRs merged": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f3368bd8-89f7-51f9-8282-a910d61981a4",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1",
+      "change:gitlab.example/my-group/app#2"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "an item with one of two services deployed": {
+   "intents": [],
+   "events": [
+    {
+     "id": "bb86aafd-c490-5853-8eda-2ee22cfd5c58",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1",
+      "change:gitlab.example/my-group/api#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-2",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "3aed3994-e3e3-5399-81fa-a561a3865505",
+     "type": "unit.stuck_digest",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "day": "2026-12-08",
+      "units": [
+       "item:jira/PROJ-2"
+      ]
+     }
+    },
+    {
+     "id": "2a0ab138-8fa3-54dd-8d25-82460c5e8764",
+     "type": "notice.requested",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "title": "1 merged units not in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1, https://gitlab.example/my-group/api/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-2": "wait"
+   }
+  },
+  "an item with every service deployed": {
+   "intents": [
+    {
+     "id": "08b5b89f-1b77-51c2-80b3-f936393ae695",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:13",
+      "test:deploy.succeeded:14"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "4e09f27b-1c33-56ec-873f-a1aa302b82c8",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1",
+      "change:gitlab.example/my-group/api#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-2",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-2": "verify"
+   }
+  },
+  "a verify run that found no traffic": {
+   "intents": [],
+   "events": [
+    {
+     "id": "c5d8ec2a-a659-51dd-8def-52648af8acf4",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "VERIFYING",
+      "mark": "no traffic yet"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait"
+   }
+  },
+  "a verified unit with its feature flag off": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d5cea46f-6c84-52ad-8fc1-62cde98f7248",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-3",
+      "from": null,
+      "to": "VERIFIED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-3": "wait"
+   }
+  },
+  "a closed unit": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d55d5ea5-a5e1-570e-8b7e-dcba6c0979f0",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-4",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a regression after close": {
+   "intents": [],
+   "events": [
+    {
+     "id": "5244332a-c793-5298-8b2a-b2277cf13c19",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T12:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-4",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "regressed after close"
+     }
+    },
+    {
+     "id": "d1f4acc2-7d21-5705-8b47-9a68e8f2a66a",
+     "type": "notice.requested",
+     "at": "2026-12-03T12:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Unit regressed after close",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a revert after the deploy": {
+   "intents": [],
+   "events": [
+    {
+     "id": "32be279e-09e0-5bc6-8591-23ce5f0b69ea",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "reverted"
+     }
+    },
+    {
+     "id": "31efeb85-10df-5193-8938-b23b94b505a2",
+     "type": "notice.requested",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Unit reverted",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a failed pipeline of your own change": {
+   "intents": [
+    {
+     "id": "b0fbc346-3f9d-522d-8b28-24e310a1a3a7",
+     "kind": "fix-ci",
+     "signals": [
+      "test:ci.failed:4"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "fix-ci"
+   }
+  },
+  "a rebase, a comment and its pipeline": {
+   "intents": [
+    {
+     "id": "77a12f0b-4591-5903-847f-43c993745ce3",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:26"
+     ]
+    },
+    {
+     "id": "e2d805a9-b3fe-58ee-87c7-f3dd03c0e548",
+     "kind": "address-comments",
+     "signals": [
+      "test:review.submitted:27"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "rebase"
+   }
+  },
+  "an MR in review and a merged MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "9ad33571-4ca7-52d9-8d41-d6496e4caf7e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#2"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#2",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#2": "wait"
+   }
+  },
+  "an MR with no tracker key": {
+   "intents": [],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "an MR in production before the verify delay": {
+   "intents": [],
+   "events": [
+    {
+     "id": "66d8f228-7005-581e-8fcf-218ce8e90d53",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:30:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait"
+   }
+  },
+  "an MR in production after the verify delay": {
+   "intents": [
+    {
+     "id": "4f664e25-a6af-5e91-8b50-33c9c8671d92",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:34"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "e8fe90d6-2201-5d2b-8ee5-751937447408",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "an MR in production with no verify step": {
+   "intents": [],
+   "events": [
+    {
+     "id": "eab446a9-cc51-5267-80c8-f04937e01c2a",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    },
+    {
+     "id": "7c16c212-b552-569d-836c-2fc03d3447a7",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Change in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a project with no production deploy": {
+   "intents": [],
+   "events": [
+    {
+     "id": "b287f109-7bcf-5a3a-8ca5-8679c48b4ca7",
+     "type": "unit.state_changed",
+     "at": "2026-12-04T21:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "MERGED",
+      "mark": "no production deploy"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two MRs stuck before production": {
+   "intents": [],
+   "events": [
+    {
+     "id": "97bcf6a2-8590-5687-8968-7e844778cc8b",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "1d114cee-69aa-53fe-8d42-0cfd2a534ad8",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#2"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#2",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "23b70111-e127-5824-83b5-4d025e08aaf9",
+     "type": "unit.stuck_digest",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "day": "2026-12-03",
+      "units": [
+       "change:gitlab.example/my-group/app#1",
+       "change:gitlab.example/my-group/app#2"
+      ]
+     }
+    },
+    {
+     "id": "89203ce8-a728-532c-8c0f-320bec3300dc",
+     "type": "notice.requested",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "title": "2 merged units not in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1, https://gitlab.example/my-group/app/-/merge_requests/2"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait",
+    "change:gitlab.example/my-group/app#2": "wait"
+   }
+  },
+  "a retry of a unit that was in production at the first run": {
+   "intents": [
+    {
+     "id": "66139cfb-60b5-57e2-8361-9b77f0e53ea5",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:42",
+      "change:gitlab.example/my-group/app#1:retry@2026-12-01T16:40:00.000Z"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "797b622e-17aa-5769-86bb-fd2f53b94805",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T18:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "an MR in production at the first run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "797b622e-17aa-5769-86bb-fd2f53b94805",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T18:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a rebase and a failed pipeline at once": {
+   "intents": [
+    {
+     "id": "df2464c7-87dd-574c-81ed-c1da81fb6144",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:46"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "rebase"
+   }
+  },
+  "a pipeline that the target branch fails too": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ca2ea6d8-ede4-5745-83a4-b69823add278",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "36046bba-b325-561e-8dde-52ecc900e467",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:49"
+      ],
+      "reason": "the target branch fails the same jobs",
+      "step": "fix-ci-shared"
+     }
+    },
+    {
+     "id": "266a1917-f6c6-5a2d-8def-b46bf5882617",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped fix-ci-shared",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the target branch fails the same jobs"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a pipeline with no failed job in the code": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ca2ea6d8-ede4-5745-83a4-b69823add278",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "e992c993-d322-59db-887a-121b4469f3d7",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:51"
+      ],
+      "reason": "fix-ci: no job failed in the code",
+      "step": "fix-ci-none"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "baseline signals": {
+   "intents": [],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "2fa4bfca-9bbd-5551-8742-ff63a7d17b0f",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#3"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#3",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a fix run on a failed pipeline": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ca2ea6d8-ede4-5745-83a4-b69823add278",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a failed pipeline after a fix run": {
+   "intents": [
+    {
+     "id": "2a3070c1-43cf-56b1-8664-41d473121128",
+     "kind": "fix-ci",
+     "signals": [
+      "test:ci.failed:57"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "eca3b21c-5490-5ff7-8265-d6c82a52808e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "fix-ci"
+   }
+  },
+  "a staging deploy": {
+   "intents": [],
+   "events": [
+    {
+     "id": "0a0b2610-99c4-572a-839c-0805bfb07778",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "3aed3994-e3e3-5399-81fa-a561a3865505",
+     "type": "unit.stuck_digest",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "day": "2026-12-08",
+      "units": [
+       "change:gitlab.example/my-group/app#1"
+      ]
+     }
+    },
+    {
+     "id": "95405bf2-700a-59cd-8cdf-0e8c98141ff3",
+     "type": "notice.requested",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "title": "1 merged units not in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait"
+   }
+  },
+  "a deploy with no environment": {
+   "intents": [
+    {
+     "id": "173d8aea-092f-5f3a-80d7-b5bbf995d192",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:61"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "2a28cbfb-026a-5504-8f6a-91c5e2b95d44",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "an alert with no change and no work item": {
+   "intents": [],
+   "events": [],
+   "next": {}
+  },
+  "a paused unit that needs a rebase": {
+   "intents": [],
+   "events": [
+    {
+     "id": "cbff9351-aac5-53c7-8100-0971639d2416",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review request": {
+   "intents": [
+    {
+     "id": "62a5a7f8-a9a1-5282-851d-9b06a7c0da2a",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:65"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "1272aff7-4d81-55db-8f14-1e4cc9cec756",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "review:change:gitlab.example/my-group/app#7": "review"
+   }
+  },
+  "a review with no unresolved threads": {
+   "intents": [],
+   "events": [
+    {
+     "id": "cbff9351-aac5-53c7-8100-0971639d2416",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "52633d9d-03e5-5eb2-8541-20c1189a5eaa",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.submitted:67"
+      ],
+      "reason": "address-comments: the latest signal does not meet the conditions",
+      "step": "address-comments"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two review requests on one MR, and one on another": {
+   "intents": [
+    {
+     "id": "6fc968de-377b-5846-82d6-abe84e985d34",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:68",
+      "test:review.requested:69"
+     ]
+    },
+    {
+     "id": "e1d38516-132b-5129-825b-63fe6627cbe0",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:70"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "db9a3181-a157-5c1a-82a4-6ab10f30a795",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "c778b38a-e299-5ee1-8538-5faec7c5f870",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#8"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#8",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "review:change:gitlab.example/my-group/app#7": "review",
+    "review:change:gitlab.example/my-group/app#8": "review"
+   }
+  },
+  "a review request that a run caused": {
+   "intents": [
+    {
+     "id": "caa5155c-4d32-5355-8cdc-ec0b5648a677",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:71"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "1272aff7-4d81-55db-8f14-1e4cc9cec756",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "review:change:gitlab.example/my-group/app#7": "review"
+   }
+  },
+  "a review request after its review started": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f1511b3f-4781-530f-8da0-5b01184befae",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a paused review": {
+   "intents": [],
+   "events": [
+    {
+     "id": "1272aff7-4d81-55db-8f14-1e4cc9cec756",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage": {
+   "intents": [
+    {
+     "id": "837ce63a-0d39-5355-85dd-45952532bd10",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:73"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "44bc18f7-d9c8-510a-84b5-bf8f9e29a0e3",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-20"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-20",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-20": "triage"
+   }
+  },
+  "a work item that is triaged": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d0d078b4-27bc-5344-8f7a-bcd98da5e6d2",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-21"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-21",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two signals of one work item to triage": {
+   "intents": [
+    {
+     "id": "c76c79af-f7f6-54fd-8fd3-066250d2cee7",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:75",
+      "test:item.created:76"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "b1a6ceb5-050f-59fa-8ac7-de9f47bb7091",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "item:jira/PROJ-22"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-22",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-22": "triage"
+   }
+  },
+  "a work item to triage that a run caused": {
+   "intents": [
+    {
+     "id": "ac8d8b31-aeb8-5424-8281-9894b46b652a",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:77"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "e2b6cfb9-84c1-51c3-8a19-ec6d0d9f2596",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-23"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-23",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-23": "triage"
+   }
+  },
+  "a work item to triage in the first poll": {
+   "intents": [],
+   "events": [
+    {
+     "id": "7de6eb5a-517e-5b4b-8eb3-3519b3153c15",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-24"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-24",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage after its triage started": {
+   "intents": [],
+   "events": [
+    {
+     "id": "e4348827-50b8-5f35-876e-ddbd606382f4",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "item:jira/PROJ-25"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-25",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage with your open MR": {
+   "intents": [
+    {
+     "id": "53df46c6-8a69-5e7f-8e16-b44b323bb281",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:80"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "5ee71ca9-efa4-54df-85cb-191997c962ec",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#30",
+      "item:jira/PROJ-26"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-26",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-26": "triage"
+   }
+  },
+  "a work item to triage with the MR of another person": {
+   "intents": [],
+   "events": [
+    {
+     "id": "08c3f1b1-02d1-5859-83f9-fff4597d71d0",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#31",
+      "item:jira/PROJ-27"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-27",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage with no item data": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ec773da7-43c8-5621-8f9e-9a6a9cab81e3",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-28",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot with no summary note": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "ff3926ef-13c0-52c1-88bd-529f964aaded",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:85"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "23c01855-791e-5e7a-869f-3256d8a6b944",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review with threads, and comments that a run caused": {
+   "intents": [
+    {
+     "id": "53baab6c-f9af-5484-8abc-75317096d533",
+     "kind": "address-comments",
+     "signals": [
+      "test:review.submitted:87"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "bc6338f4-9ef8-5270-8999-79ce0a631673",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "address-comments"
+   }
+  },
+  "a failed pipeline, a review bot note and a review with no threads on one MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "c48b90b5-9339-5d3d-8d9a-67e6a89eed72",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:90"
+      ],
+      "reason": "fix-ci: no job failed in the code",
+      "step": "fix-ci-none"
+     }
+    },
+    {
+     "id": "0f256ded-985d-5dd5-8b92-578ae1ee9f39",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:91"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "23c01855-791e-5e7a-869f-3256d8a6b944",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    },
+    {
+     "id": "ffa4a0ee-10c6-5f74-8d1c-bb8017bbe9b8",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.submitted:92"
+      ],
+      "reason": "address-comments: the latest signal does not meet the conditions",
+      "step": "address-comments"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "skips on two MRs of one item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f4662dc5-000e-506f-83a9-a68ea4deff5d",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#50",
+      "change:gitlab.example/my-group/app#51"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "7947234e-01cc-5053-86a4-65717f4c2093",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "signals": [
+       "test:ci.failed:97"
+      ],
+      "reason": "fix-ci: no job failed in the code",
+      "step": "fix-ci-none"
+     }
+    },
+    {
+     "id": "c58f5f98-c1a1-5001-84ce-4e779e87e017",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "signals": [
+       "test:review.submitted:95"
+      ],
+      "reason": "address-comments: the latest signal does not meet the conditions",
+      "step": "address-comments"
+     }
+    },
+    {
+     "id": "f3593555-3c81-5744-8546-1bc0264d62ea",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "signals": [
+       "test:ci.failed:96"
+      ],
+      "reason": "the target branch fails the same jobs",
+      "step": "fix-ci-shared"
+     }
+    },
+    {
+     "id": "435d1522-e695-57fb-8888-711e46f31928",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#51"
+     ],
+     "payload": {
+      "title": "Claude skipped fix-ci-shared",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/51: the target branch fails the same jobs"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "every signal step on one item at once": {
+   "intents": [
+    {
+     "id": "972b72b9-c7c6-5b4f-8a3f-1cc0fadb6224",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:100"
+     ]
+    },
+    {
+     "id": "0e8bf78e-3990-51a1-8687-05df3b19c8b8",
+     "kind": "fix-ci",
+     "signals": [
+      "test:ci.failed:101"
+     ]
+    },
+    {
+     "id": "44fa413e-a4c9-5f69-82a2-80afc63288e9",
+     "kind": "address-comments",
+     "signals": [
+      "test:review.submitted:103"
+     ]
+    },
+    {
+     "id": "4b5285e2-7e78-52e0-8f04-ca535ccad540",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:98"
+     ]
+    },
+    {
+     "id": "40fcd607-5bd2-5271-8ceb-77b6c008c844",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:104"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "420ad6ff-2a6b-5e51-8ece-8a241141cf95",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#40",
+      "change:gitlab.example/my-group/app#41",
+      "item:jira/PROJ-29"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-29",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "f1511b3f-4781-530f-8da0-5b01184befae",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-29": "rebase",
+    "review:change:gitlab.example/my-group/app#7": "review"
+   }
+  },
+  "a failed verify run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "a6ca6154-332c-5252-8e10-6eee4d85ac45",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:30:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": "verify failed"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a retry after a failed verify run": {
+   "intents": [
+    {
+     "id": "db400396-fe8b-523a-8cb4-7d13cd14e060",
+     "kind": "verify",
+     "signals": [
+      "dep-1",
+      "change:gitlab.example/my-group/app#1:retry@2026-12-01T11:40:00.000Z"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "9f1c3366-b145-5999-8b06-e00542b4564f",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "a failed verify run after a retry": {
+   "intents": [],
+   "events": [
+    {
+     "id": "72ffeb60-9ba8-5d58-8cb7-10bf07a17eee",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T12:00:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": "verify failed"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a retry of a verify run that found no traffic": {
+   "intents": [
+    {
+     "id": "cda6b7d5-2b71-53f2-8a15-d90c81b8d3ea",
+     "kind": "verify",
+     "signals": [
+      "dep-2",
+      "change:gitlab.example/my-group/app#1:retry@2026-12-01T11:40:00.000Z"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "9f1c3366-b145-5999-8b06-e00542b4564f",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "a deploy after a verify run": {
+   "intents": [
+    {
+     "id": "6cfc119a-9322-5b16-84f0-edb8bc923ea0",
+     "kind": "verify",
+     "signals": [
+      "dep-3",
+      "dep-4"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "5a309942-8e97-5ec1-8297-a76dc1ca11bf",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T15:00:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "a verify intent that was skipped": {
+   "intents": [],
+   "events": [
+    {
+     "id": "eb048d39-fddf-5083-8de9-2d234cab174a",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a paused unit in production after the verify delay": {
+   "intents": [],
+   "events": [
+    {
+     "id": "e8fe90d6-2201-5d2b-8ee5-751937447408",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a unit in production that started from its work item": {
+   "intents": [
+    {
+     "id": "2c476964-2af8-54c5-8ab7-7cf7c9929370",
+     "kind": "verify",
+     "signals": [
+      "dep-7"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "239624ec-cd0b-5e6f-86b9-891d3d1e1fce",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#61",
+      "item:jira/PROJ-40"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-40",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-40": "verify"
+   }
+  },
+  "a verified unit with no feature flag": {
+   "intents": [],
+   "events": [
+    {
+     "id": "e0a16c26-ec8b-59f1-8708-e720d2c2bd7d",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#62"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-41",
+      "from": null,
+      "to": "ANNOUNCED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "an announce run that failed": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d462d3d0-8732-54bd-8e8a-cc9f73d9bbfb",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:50:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#62"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-41",
+      "from": null,
+      "to": "ANNOUNCED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a closed unit with no work item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d790c147-9cfd-5850-8c50-e44146b58969",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#63"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#63",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a closed unit that started from its work item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "21b5368c-3eb8-585b-8bf9-eec49686309d",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#64",
+      "item:jira/PROJ-43"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-43",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a second regression after its regression run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ce71b25d-1ebd-5bd5-81d0-5d8db4bb75b1",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T13:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-4",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "regressed after close"
+     }
+    },
+    {
+     "id": "853f7710-59eb-5cc8-8d7e-a908e564fd5c",
+     "type": "notice.requested",
+     "at": "2026-12-03T13:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Unit regressed after close",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a revert and a regression at once": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f78562ac-f304-598b-87be-17c2c2883558",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:10:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#65"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-44",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "reverted"
+     }
+    },
+    {
+     "id": "5f42d6cc-ac79-5a96-83a6-7487e134080a",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:10:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#65"
+     ],
+     "payload": {
+      "title": "Unit reverted",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/65"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a closed unit with its work item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "46247b57-f42d-5950-857c-42c14dc129c0",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#66",
+      "item:jira/PROJ-45"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-45",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a closed unit after its close run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "4b3bb7c3-e81a-5fed-8541-7466ffad79de",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:23:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#66",
+      "item:jira/PROJ-45"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-45",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a verified unit at its goal with its feature flag off": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f453f2f4-d3f3-50ba-8019-4361db1c8fde",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#67"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-46",
+      "from": null,
+      "to": "VERIFIED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure and a rebase at once": {
+   "intents": [
+    {
+     "id": "6ad251ab-2086-5761-8c81-06d0b96c86e8",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:129"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "rebase"
+   }
+  },
+  "a shared pipeline failure before the last run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "bc6338f4-9ef8-5270-8999-79ce0a631673",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure on the MR of another person": {
+   "intents": [],
+   "events": [
+    {
+     "id": "3943cd04-62ca-5cae-8b71-ac5604fa30b6",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure on a closed MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "880d1a8e-be75-52ae-8c6e-bf328879a669",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "ABANDONED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure that a run caused": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "4147ff0c-dbe4-56ee-8206-dca5c9d971b3",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:139"
+      ],
+      "reason": "the target branch fails the same jobs",
+      "step": "fix-ci-shared"
+     }
+    },
+    {
+     "id": "acf6d516-e9e1-5615-8ec1-8aa1f67e58bf",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped fix-ci-shared",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the target branch fails the same jobs"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a baseline shared pipeline failure": {
+   "intents": [],
+   "events": [
+    {
+     "id": "cbff9351-aac5-53c7-8100-0971639d2416",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two review bot notes with no summary": {
+   "intents": [],
+   "events": [
+    {
+     "id": "bc6338f4-9ef8-5270-8999-79ce0a631673",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "4a0c5476-0541-506b-845f-3acf838d46b9",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:143",
+       "test:review.bot_unmatched:144"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "85fb9c05-2df3-5682-84cf-5293a8def981",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot note on the MR of another person": {
+   "intents": [],
+   "events": [
+    {
+     "id": "3943cd04-62ca-5cae-8b71-ac5604fa30b6",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot note that a run caused": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "a8dec384-9723-537b-858a-960b9f6e83c8",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:148"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "23c01855-791e-5e7a-869f-3256d8a6b944",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot note on a closed MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "880d1a8e-be75-52ae-8c6e-bf328879a669",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "ABANDONED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  }
+ },
+ "the default steps with the late steps on": {
+  "an item with one of two MRs merged": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f3368bd8-89f7-51f9-8282-a910d61981a4",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1",
+      "change:gitlab.example/my-group/app#2"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "an item with one of two services deployed": {
+   "intents": [],
+   "events": [
+    {
+     "id": "bb86aafd-c490-5853-8eda-2ee22cfd5c58",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1",
+      "change:gitlab.example/my-group/api#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-2",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "3aed3994-e3e3-5399-81fa-a561a3865505",
+     "type": "unit.stuck_digest",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "day": "2026-12-08",
+      "units": [
+       "item:jira/PROJ-2"
+      ]
+     }
+    },
+    {
+     "id": "2a0ab138-8fa3-54dd-8d25-82460c5e8764",
+     "type": "notice.requested",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "title": "1 merged units not in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1, https://gitlab.example/my-group/api/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-2": "wait"
+   }
+  },
+  "an item with every service deployed": {
+   "intents": [
+    {
+     "id": "08b5b89f-1b77-51c2-80b3-f936393ae695",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:13",
+      "test:deploy.succeeded:14"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "4e09f27b-1c33-56ec-873f-a1aa302b82c8",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1",
+      "change:gitlab.example/my-group/api#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-2",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-2": "verify"
+   }
+  },
+  "a verify run that found no traffic": {
+   "intents": [],
+   "events": [
+    {
+     "id": "c5d8ec2a-a659-51dd-8def-52648af8acf4",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "VERIFYING",
+      "mark": "no traffic yet"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait"
+   }
+  },
+  "a verified unit with its feature flag off": {
+   "intents": [
+    {
+     "id": "24734070-6ab0-539f-876e-8ae52e988efc",
+     "kind": "release",
+     "signals": [
+      "item:jira/PROJ-3:release"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "d5cea46f-6c84-52ad-8fc1-62cde98f7248",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-3",
+      "from": null,
+      "to": "VERIFIED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-3": "release"
+   }
+  },
+  "a closed unit": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d55d5ea5-a5e1-570e-8b7e-dcba6c0979f0",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-4",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a regression after close": {
+   "intents": [
+    {
+     "id": "7f339b43-15de-529f-8ff4-b03a1b4888d1",
+     "kind": "open-regression",
+     "signals": [
+      "test:regression.detected:20"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "5244332a-c793-5298-8b2a-b2277cf13c19",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T12:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-4",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "regressed after close"
+     }
+    },
+    {
+     "id": "d1f4acc2-7d21-5705-8b47-9a68e8f2a66a",
+     "type": "notice.requested",
+     "at": "2026-12-03T12:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Unit regressed after close",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-4": "open-regression"
+   }
+  },
+  "a revert after the deploy": {
+   "intents": [
+    {
+     "id": "564b737d-1b21-5d4b-845b-7ccdba293594",
+     "kind": "open-regression",
+     "signals": [
+      "test:change.reverted:23"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "32be279e-09e0-5bc6-8591-23ce5f0b69ea",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "reverted"
+     }
+    },
+    {
+     "id": "31efeb85-10df-5193-8938-b23b94b505a2",
+     "type": "notice.requested",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Unit reverted",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "open-regression"
+   }
+  },
+  "a failed pipeline of your own change": {
+   "intents": [
+    {
+     "id": "b0fbc346-3f9d-522d-8b28-24e310a1a3a7",
+     "kind": "fix-ci",
+     "signals": [
+      "test:ci.failed:4"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "fix-ci"
+   }
+  },
+  "a rebase, a comment and its pipeline": {
+   "intents": [
+    {
+     "id": "77a12f0b-4591-5903-847f-43c993745ce3",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:26"
+     ]
+    },
+    {
+     "id": "e2d805a9-b3fe-58ee-87c7-f3dd03c0e548",
+     "kind": "address-comments",
+     "signals": [
+      "test:review.submitted:27"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "rebase"
+   }
+  },
+  "an MR in review and a merged MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "9ad33571-4ca7-52d9-8d41-d6496e4caf7e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#2"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#2",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#2": "wait"
+   }
+  },
+  "an MR with no tracker key": {
+   "intents": [],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "an MR in production before the verify delay": {
+   "intents": [],
+   "events": [
+    {
+     "id": "66d8f228-7005-581e-8fcf-218ce8e90d53",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:30:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait"
+   }
+  },
+  "an MR in production after the verify delay": {
+   "intents": [
+    {
+     "id": "4f664e25-a6af-5e91-8b50-33c9c8671d92",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:34"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "e8fe90d6-2201-5d2b-8ee5-751937447408",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "an MR in production with no verify step": {
+   "intents": [],
+   "events": [
+    {
+     "id": "eab446a9-cc51-5267-80c8-f04937e01c2a",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    },
+    {
+     "id": "7c16c212-b552-569d-836c-2fc03d3447a7",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Change in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a project with no production deploy": {
+   "intents": [],
+   "events": [
+    {
+     "id": "b287f109-7bcf-5a3a-8ca5-8679c48b4ca7",
+     "type": "unit.state_changed",
+     "at": "2026-12-04T21:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "MERGED",
+      "mark": "no production deploy"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two MRs stuck before production": {
+   "intents": [],
+   "events": [
+    {
+     "id": "97bcf6a2-8590-5687-8968-7e844778cc8b",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "1d114cee-69aa-53fe-8d42-0cfd2a534ad8",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#2"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#2",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "23b70111-e127-5824-83b5-4d025e08aaf9",
+     "type": "unit.stuck_digest",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "day": "2026-12-03",
+      "units": [
+       "change:gitlab.example/my-group/app#1",
+       "change:gitlab.example/my-group/app#2"
+      ]
+     }
+    },
+    {
+     "id": "89203ce8-a728-532c-8c0f-320bec3300dc",
+     "type": "notice.requested",
+     "at": "2026-12-03T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "title": "2 merged units not in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1, https://gitlab.example/my-group/app/-/merge_requests/2"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait",
+    "change:gitlab.example/my-group/app#2": "wait"
+   }
+  },
+  "a retry of a unit that was in production at the first run": {
+   "intents": [
+    {
+     "id": "66139cfb-60b5-57e2-8361-9b77f0e53ea5",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:42",
+      "change:gitlab.example/my-group/app#1:retry@2026-12-01T16:40:00.000Z"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "797b622e-17aa-5769-86bb-fd2f53b94805",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T18:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "an MR in production at the first run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "797b622e-17aa-5769-86bb-fd2f53b94805",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T18:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a rebase and a failed pipeline at once": {
+   "intents": [
+    {
+     "id": "df2464c7-87dd-574c-81ed-c1da81fb6144",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:46"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "rebase"
+   }
+  },
+  "a pipeline that the target branch fails too": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ca2ea6d8-ede4-5745-83a4-b69823add278",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "36046bba-b325-561e-8dde-52ecc900e467",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:49"
+      ],
+      "reason": "the target branch fails the same jobs",
+      "step": "fix-ci-shared"
+     }
+    },
+    {
+     "id": "266a1917-f6c6-5a2d-8def-b46bf5882617",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped fix-ci-shared",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the target branch fails the same jobs"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a pipeline with no failed job in the code": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ca2ea6d8-ede4-5745-83a4-b69823add278",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "e992c993-d322-59db-887a-121b4469f3d7",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:51"
+      ],
+      "reason": "fix-ci: no job failed in the code",
+      "step": "fix-ci-none"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "baseline signals": {
+   "intents": [],
+   "events": [
+    {
+     "id": "fd30b8fe-1c77-5f1b-8f2e-ab1341b25b87",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "2fa4bfca-9bbd-5551-8742-ff63a7d17b0f",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:05:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#3"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#3",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a fix run on a failed pipeline": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ca2ea6d8-ede4-5745-83a4-b69823add278",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:04:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a failed pipeline after a fix run": {
+   "intents": [
+    {
+     "id": "2a3070c1-43cf-56b1-8664-41d473121128",
+     "kind": "fix-ci",
+     "signals": [
+      "test:ci.failed:57"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "eca3b21c-5490-5ff7-8265-d6c82a52808e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "fix-ci"
+   }
+  },
+  "a staging deploy": {
+   "intents": [],
+   "events": [
+    {
+     "id": "0a0b2610-99c4-572a-839c-0805bfb07778",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "MERGED",
+      "mark": null
+     }
+    },
+    {
+     "id": "3aed3994-e3e3-5399-81fa-a561a3865505",
+     "type": "unit.stuck_digest",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "day": "2026-12-08",
+      "units": [
+       "change:gitlab.example/my-group/app#1"
+      ]
+     }
+    },
+    {
+     "id": "95405bf2-700a-59cd-8cdf-0e8c98141ff3",
+     "type": "notice.requested",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [],
+     "payload": {
+      "title": "1 merged units not in production",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "wait"
+   }
+  },
+  "a deploy with no environment": {
+   "intents": [
+    {
+     "id": "173d8aea-092f-5f3a-80d7-b5bbf995d192",
+     "kind": "verify",
+     "signals": [
+      "test:deploy.succeeded:61"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "2a28cbfb-026a-5504-8f6a-91c5e2b95d44",
+     "type": "unit.state_changed",
+     "at": "2026-12-08T08:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "an alert with no change and no work item": {
+   "intents": [],
+   "events": [],
+   "next": {}
+  },
+  "a paused unit that needs a rebase": {
+   "intents": [],
+   "events": [
+    {
+     "id": "cbff9351-aac5-53c7-8100-0971639d2416",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review request": {
+   "intents": [
+    {
+     "id": "62a5a7f8-a9a1-5282-851d-9b06a7c0da2a",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:65"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "1272aff7-4d81-55db-8f14-1e4cc9cec756",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "review:change:gitlab.example/my-group/app#7": "review"
+   }
+  },
+  "a review with no unresolved threads": {
+   "intents": [],
+   "events": [
+    {
+     "id": "cbff9351-aac5-53c7-8100-0971639d2416",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "52633d9d-03e5-5eb2-8541-20c1189a5eaa",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.submitted:67"
+      ],
+      "reason": "address-comments: the latest signal does not meet the conditions",
+      "step": "address-comments"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two review requests on one MR, and one on another": {
+   "intents": [
+    {
+     "id": "6fc968de-377b-5846-82d6-abe84e985d34",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:68",
+      "test:review.requested:69"
+     ]
+    },
+    {
+     "id": "e1d38516-132b-5129-825b-63fe6627cbe0",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:70"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "db9a3181-a157-5c1a-82a4-6ab10f30a795",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "c778b38a-e299-5ee1-8538-5faec7c5f870",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#8"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#8",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "review:change:gitlab.example/my-group/app#7": "review",
+    "review:change:gitlab.example/my-group/app#8": "review"
+   }
+  },
+  "a review request that a run caused": {
+   "intents": [
+    {
+     "id": "caa5155c-4d32-5355-8cdc-ec0b5648a677",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:71"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "1272aff7-4d81-55db-8f14-1e4cc9cec756",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "review:change:gitlab.example/my-group/app#7": "review"
+   }
+  },
+  "a review request after its review started": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f1511b3f-4781-530f-8da0-5b01184befae",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a paused review": {
+   "intents": [],
+   "events": [
+    {
+     "id": "1272aff7-4d81-55db-8f14-1e4cc9cec756",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage": {
+   "intents": [
+    {
+     "id": "837ce63a-0d39-5355-85dd-45952532bd10",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:73"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "44bc18f7-d9c8-510a-84b5-bf8f9e29a0e3",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-20"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-20",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-20": "triage"
+   }
+  },
+  "a work item that is triaged": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d0d078b4-27bc-5344-8f7a-bcd98da5e6d2",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-21"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-21",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two signals of one work item to triage": {
+   "intents": [
+    {
+     "id": "c76c79af-f7f6-54fd-8fd3-066250d2cee7",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:75",
+      "test:item.created:76"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "b1a6ceb5-050f-59fa-8ac7-de9f47bb7091",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "item:jira/PROJ-22"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-22",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-22": "triage"
+   }
+  },
+  "a work item to triage that a run caused": {
+   "intents": [
+    {
+     "id": "ac8d8b31-aeb8-5424-8281-9894b46b652a",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:77"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "e2b6cfb9-84c1-51c3-8a19-ec6d0d9f2596",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-23"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-23",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-23": "triage"
+   }
+  },
+  "a work item to triage in the first poll": {
+   "intents": [],
+   "events": [
+    {
+     "id": "7de6eb5a-517e-5b4b-8eb3-3519b3153c15",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "item:jira/PROJ-24"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-24",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage after its triage started": {
+   "intents": [],
+   "events": [
+    {
+     "id": "e4348827-50b8-5f35-876e-ddbd606382f4",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "item:jira/PROJ-25"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-25",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage with your open MR": {
+   "intents": [
+    {
+     "id": "53df46c6-8a69-5e7f-8e16-b44b323bb281",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:80"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "5ee71ca9-efa4-54df-85cb-191997c962ec",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#30",
+      "item:jira/PROJ-26"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-26",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-26": "triage"
+   }
+  },
+  "a work item to triage with the MR of another person": {
+   "intents": [],
+   "events": [
+    {
+     "id": "08c3f1b1-02d1-5859-83f9-fff4597d71d0",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#31",
+      "item:jira/PROJ-27"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-27",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a work item to triage with no item data": {
+   "intents": [],
+   "events": [
+    {
+     "id": "ec773da7-43c8-5621-8f9e-9a6a9cab81e3",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-28",
+      "from": null,
+      "to": "NEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot with no summary note": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "ff3926ef-13c0-52c1-88bd-529f964aaded",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:85"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "23c01855-791e-5e7a-869f-3256d8a6b944",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review with threads, and comments that a run caused": {
+   "intents": [
+    {
+     "id": "53baab6c-f9af-5484-8abc-75317096d533",
+     "kind": "address-comments",
+     "signals": [
+      "test:review.submitted:87"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "bc6338f4-9ef8-5270-8999-79ce0a631673",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "address-comments"
+   }
+  },
+  "a failed pipeline, a review bot note and a review with no threads on one MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "c48b90b5-9339-5d3d-8d9a-67e6a89eed72",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:90"
+      ],
+      "reason": "fix-ci: no job failed in the code",
+      "step": "fix-ci-none"
+     }
+    },
+    {
+     "id": "0f256ded-985d-5dd5-8b92-578ae1ee9f39",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:91"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "23c01855-791e-5e7a-869f-3256d8a6b944",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    },
+    {
+     "id": "ffa4a0ee-10c6-5f74-8d1c-bb8017bbe9b8",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.submitted:92"
+      ],
+      "reason": "address-comments: the latest signal does not meet the conditions",
+      "step": "address-comments"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "skips on two MRs of one item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f4662dc5-000e-506f-83a9-a68ea4deff5d",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#50",
+      "change:gitlab.example/my-group/app#51"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "7947234e-01cc-5053-86a4-65717f4c2093",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "signals": [
+       "test:ci.failed:97"
+      ],
+      "reason": "fix-ci: no job failed in the code",
+      "step": "fix-ci-none"
+     }
+    },
+    {
+     "id": "c58f5f98-c1a1-5001-84ce-4e779e87e017",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "signals": [
+       "test:review.submitted:95"
+      ],
+      "reason": "address-comments: the latest signal does not meet the conditions",
+      "step": "address-comments"
+     }
+    },
+    {
+     "id": "f3593555-3c81-5744-8546-1bc0264d62ea",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "item:jira/PROJ-31",
+      "signals": [
+       "test:ci.failed:96"
+      ],
+      "reason": "the target branch fails the same jobs",
+      "step": "fix-ci-shared"
+     }
+    },
+    {
+     "id": "435d1522-e695-57fb-8888-711e46f31928",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#51"
+     ],
+     "payload": {
+      "title": "Claude skipped fix-ci-shared",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/51: the target branch fails the same jobs"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "every signal step on one item at once": {
+   "intents": [
+    {
+     "id": "972b72b9-c7c6-5b4f-8a3f-1cc0fadb6224",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:100"
+     ]
+    },
+    {
+     "id": "0e8bf78e-3990-51a1-8687-05df3b19c8b8",
+     "kind": "fix-ci",
+     "signals": [
+      "test:ci.failed:101"
+     ]
+    },
+    {
+     "id": "44fa413e-a4c9-5f69-82a2-80afc63288e9",
+     "kind": "address-comments",
+     "signals": [
+      "test:review.submitted:103"
+     ]
+    },
+    {
+     "id": "4b5285e2-7e78-52e0-8f04-ca535ccad540",
+     "kind": "triage",
+     "signals": [
+      "test:item.created:98"
+     ]
+    },
+    {
+     "id": "40fcd607-5bd2-5271-8ceb-77b6c008c844",
+     "kind": "review",
+     "signals": [
+      "test:review.requested:104"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "420ad6ff-2a6b-5e51-8ece-8a241141cf95",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#40",
+      "change:gitlab.example/my-group/app#41",
+      "item:jira/PROJ-29"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-29",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "f1511b3f-4781-530f-8da0-5b01184befae",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "review:change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-29": "rebase",
+    "review:change:gitlab.example/my-group/app#7": "review"
+   }
+  },
+  "a failed verify run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "a6ca6154-332c-5252-8e10-6eee4d85ac45",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:30:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": "verify failed"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a retry after a failed verify run": {
+   "intents": [
+    {
+     "id": "db400396-fe8b-523a-8cb4-7d13cd14e060",
+     "kind": "verify",
+     "signals": [
+      "dep-1",
+      "change:gitlab.example/my-group/app#1:retry@2026-12-01T11:40:00.000Z"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "9f1c3366-b145-5999-8b06-e00542b4564f",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "a failed verify run after a retry": {
+   "intents": [],
+   "events": [
+    {
+     "id": "72ffeb60-9ba8-5d58-8cb7-10bf07a17eee",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T12:00:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": "verify failed"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a retry of a verify run that found no traffic": {
+   "intents": [
+    {
+     "id": "cda6b7d5-2b71-53f2-8a15-d90c81b8d3ea",
+     "kind": "verify",
+     "signals": [
+      "dep-2",
+      "change:gitlab.example/my-group/app#1:retry@2026-12-01T11:40:00.000Z"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "9f1c3366-b145-5999-8b06-e00542b4564f",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "a deploy after a verify run": {
+   "intents": [
+    {
+     "id": "6cfc119a-9322-5b16-84f0-edb8bc923ea0",
+     "kind": "verify",
+     "signals": [
+      "dep-3",
+      "dep-4"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "5a309942-8e97-5ec1-8297-a76dc1ca11bf",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T15:00:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "verify"
+   }
+  },
+  "a verify intent that was skipped": {
+   "intents": [],
+   "events": [
+    {
+     "id": "eb048d39-fddf-5083-8de9-2d234cab174a",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:20:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a paused unit in production after the verify delay": {
+   "intents": [],
+   "events": [
+    {
+     "id": "e8fe90d6-2201-5d2b-8ee5-751937447408",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:11:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a unit in production that started from its work item": {
+   "intents": [
+    {
+     "id": "2c476964-2af8-54c5-8ab7-7cf7c9929370",
+     "kind": "verify",
+     "signals": [
+      "dep-7"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "239624ec-cd0b-5e6f-86b9-891d3d1e1fce",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#61",
+      "item:jira/PROJ-40"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-40",
+      "from": null,
+      "to": "DEPLOYED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-40": "verify"
+   }
+  },
+  "a verified unit with no feature flag": {
+   "intents": [
+    {
+     "id": "e20d01a3-9c9a-529f-8377-29d59b298e16",
+     "kind": "announce",
+     "signals": [
+      "item:jira/PROJ-41:announce"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "6de3e8be-c165-5cfd-8a35-ff73c5d312a8",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#62"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-41",
+      "from": null,
+      "to": "RELEASED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-41": "announce"
+   }
+  },
+  "an announce run that failed": {
+   "intents": [],
+   "events": [
+    {
+     "id": "98953c3b-43c9-5fe1-8b88-43193bec01e2",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:50:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#62"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-41",
+      "from": null,
+      "to": "RELEASED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-41": "wait"
+   }
+  },
+  "a closed unit with no work item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "d790c147-9cfd-5850-8c50-e44146b58969",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#63"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#63",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a closed unit that started from its work item": {
+   "intents": [],
+   "events": [
+    {
+     "id": "21b5368c-3eb8-585b-8bf9-eec49686309d",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#64",
+      "item:jira/PROJ-43"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-43",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a second regression after its regression run": {
+   "intents": [
+    {
+     "id": "d5871895-de4e-5a49-8daa-444b28694142",
+     "kind": "open-regression",
+     "signals": [
+      "reg-2"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "ce71b25d-1ebd-5bd5-81d0-5d8db4bb75b1",
+     "type": "unit.state_changed",
+     "at": "2026-12-03T13:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-4",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "regressed after close"
+     }
+    },
+    {
+     "id": "853f7710-59eb-5cc8-8d7e-a908e564fd5c",
+     "type": "notice.requested",
+     "at": "2026-12-03T13:41:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Unit regressed after close",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1"
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-4": "open-regression"
+   }
+  },
+  "a revert and a regression at once": {
+   "intents": [
+    {
+     "id": "e92a4f62-84ef-5a98-815d-094fb5a9e8d0",
+     "kind": "open-regression",
+     "signals": [
+      "reg-3",
+      "rev-1"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "f78562ac-f304-598b-87be-17c2c2883558",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:10:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#65"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-44",
+      "from": null,
+      "to": "REGRESSED",
+      "mark": "reverted"
+     }
+    },
+    {
+     "id": "5f42d6cc-ac79-5a96-83a6-7487e134080a",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:10:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#65"
+     ],
+     "payload": {
+      "title": "Unit reverted",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/65"
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-44": "open-regression"
+   }
+  },
+  "a closed unit with its work item": {
+   "intents": [
+    {
+     "id": "729cb840-5889-58f7-87f5-9e3490cbead6",
+     "kind": "close",
+     "signals": [
+      "item:jira/PROJ-45:close"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "46247b57-f42d-5950-857c-42c14dc129c0",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:21:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#66",
+      "item:jira/PROJ-45"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-45",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "item:jira/PROJ-45": "close"
+   }
+  },
+  "a closed unit after its close run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "4b3bb7c3-e81a-5fed-8541-7466ffad79de",
+     "type": "unit.state_changed",
+     "at": "2026-12-02T11:23:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#66",
+      "item:jira/PROJ-45"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-45",
+      "from": null,
+      "to": "CLOSED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a verified unit at its goal with its feature flag off": {
+   "intents": [],
+   "events": [
+    {
+     "id": "f453f2f4-d3f3-50ba-8019-4361db1c8fde",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T11:40:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#67"
+     ],
+     "payload": {
+      "unit": "item:jira/PROJ-46",
+      "from": null,
+      "to": "VERIFIED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure and a rebase at once": {
+   "intents": [
+    {
+     "id": "6ad251ab-2086-5761-8c81-06d0b96c86e8",
+     "kind": "rebase",
+     "signals": [
+      "test:change.needs_rebase:129"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {
+    "change:gitlab.example/my-group/app#1": "rebase"
+   }
+  },
+  "a shared pipeline failure before the last run": {
+   "intents": [],
+   "events": [
+    {
+     "id": "bc6338f4-9ef8-5270-8999-79ce0a631673",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure on the MR of another person": {
+   "intents": [],
+   "events": [
+    {
+     "id": "3943cd04-62ca-5cae-8b71-ac5604fa30b6",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure on a closed MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "880d1a8e-be75-52ae-8c6e-bf328879a669",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "ABANDONED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a shared pipeline failure that a run caused": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "4147ff0c-dbe4-56ee-8206-dca5c9d971b3",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:ci.failed:139"
+      ],
+      "reason": "the target branch fails the same jobs",
+      "step": "fix-ci-shared"
+     }
+    },
+    {
+     "id": "acf6d516-e9e1-5615-8ec1-8aa1f67e58bf",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped fix-ci-shared",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the target branch fails the same jobs"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a baseline shared pipeline failure": {
+   "intents": [],
+   "events": [
+    {
+     "id": "cbff9351-aac5-53c7-8100-0971639d2416",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:01:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "two review bot notes with no summary": {
+   "intents": [],
+   "events": [
+    {
+     "id": "bc6338f4-9ef8-5270-8999-79ce0a631673",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "4a0c5476-0541-506b-845f-3acf838d46b9",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:143",
+       "test:review.bot_unmatched:144"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "85fb9c05-2df3-5682-84cf-5293a8def981",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot note on the MR of another person": {
+   "intents": [],
+   "events": [
+    {
+     "id": "3943cd04-62ca-5cae-8b71-ac5604fa30b6",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#7"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#7",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot note that a run caused": {
+   "intents": [],
+   "events": [
+    {
+     "id": "42314676-ac44-538b-8a35-673f5786a32e",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "IN_REVIEW",
+      "mark": null
+     }
+    },
+    {
+     "id": "a8dec384-9723-537b-858a-960b9f6e83c8",
+     "type": "unit.trigger_skipped",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "signals": [
+       "test:review.bot_unmatched:148"
+      ],
+      "reason": "the review bot posted no note that starts with its summary marker",
+      "step": "review-bot-unmatched"
+     }
+    },
+    {
+     "id": "23c01855-791e-5e7a-869f-3256d8a6b944",
+     "type": "notice.requested",
+     "at": "2026-12-01T10:02:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "title": "Claude skipped review-bot-unmatched",
+      "text": "https://gitlab.example/my-group/app/-/merge_requests/1: the review bot posted no note that starts with its summary marker"
+     }
+    }
+   ],
+   "next": {}
+  },
+  "a review bot note on a closed MR": {
+   "intents": [],
+   "events": [
+    {
+     "id": "880d1a8e-be75-52ae-8c6e-bf328879a669",
+     "type": "unit.state_changed",
+     "at": "2026-12-01T10:03:00.000Z",
+     "refs": [
+      "change:gitlab.example/my-group/app#1"
+     ],
+     "payload": {
+      "unit": "change:gitlab.example/my-group/app#1",
+      "from": null,
+      "to": "ABANDONED",
+      "mark": null
+     }
+    }
+   ],
+   "next": {}
+  }
+ }
+}

@@ -19,7 +19,7 @@ landing-crew is a delivery controller (a loop that moves your work forward) for 
 
 ## Why landing-crew
 
-You spend your time on the work with the most impact, and the agents do the delivery work around it. landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/PORTS.md) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps-and-skills).
+You spend your time on the work with the most impact, and the agents do the delivery work around it. landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/PORTS.md) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps).
 
 ## Highlights
 
@@ -82,9 +82,50 @@ A work unit has at most one session at a time. [One tick](docs/ARCHITECTURE.md#o
 | The latest pipeline of an MR assigned to you failed because of the MR. | `/fix-failing-pipeline` |
 | A person or a review bot leaves review comments on an MR assigned to you. | `/address-pr-comments` |
 | A Jira work item that your query finds has no triage comment. | `/triage-work-item` |
-| An MR assigned to you reached production. | None. Set `skills.verify` to check the change in production. |
+| An MR assigned to you reached production. | None. Set `steps.verify.run` to check the change in production. |
 
 The default skills come from [ai-skills](https://github.com/azborgonovo/ai-skills). landing-crew only starts the sessions. The skills do the work.
+
+### Add a step of your own
+
+Each capability of landing-crew is a step in the configuration. A step connects a signal, or a state of a work unit, to an agent session. You can change a default step, turn it off, or add a step of your own in `landing-crew.local.json`:
+
+1. Run `landing-crew config --print`. Copy a default step that is close to what you need.
+2. Put it under `steps` in `landing-crew.local.json`, with a new id. Change its trigger `on`, its conditions `where`, and its prompt `run`.
+3. If the signal comes from a tool that landing-crew does not read, add a source. A source is a program that reports signals, as [Input ports](docs/PORTS.md#input-ports) describes.
+4. Run `landing-crew install --check`, and fix each problem that it shows.
+
+This example changes the prompt of the default `fix-ci` step. It also adds a source of alerts, and a step that asks you, then investigates each high alert on a service of your group:
+
+```json
+{
+  "sources": {
+    "alerts": {
+      "program": "~/lc-sources/alerts/poll.ts",
+      "manifest": "~/lc-sources/alerts/source.json",
+      "options": { "base_url": "https://alerts.example" }
+    }
+  },
+  "steps": {
+    "fix-ci": { "run": "/my-fix-pipeline {url}" },
+    "investigate-alert": {
+      "description": "When a high alert fires on a service of my group, ask me, then investigate.",
+      "on": { "signal": "alert.fired" },
+      "where": {
+        "signal.data.repo": { "matches": "^gitlab\\.example/my-group/" },
+        "signal.data.severity": { "in": ["high", "critical"] }
+      },
+      "target": "unit",
+      "run": "/investigate {signal.data.url}",
+      "session": "alone",
+      "autonomy": { "class": 1, "start": "propose" },
+      "show": { "label": "Alert: {signal.data.title}", "notify": ["planned", "finished", "failed"] }
+    }
+  }
+}
+```
+
+A step of your own with no `autonomy.dailyLimit` starts at most 3 sessions for each target in one UTC day. [Steps](docs/CONFIGURATION.md#steps) gives every field of a step.
 
 ### Trust and the guard
 

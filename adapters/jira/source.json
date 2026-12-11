@@ -1,0 +1,16 @@
+{
+  "signals": {
+    "item.created": {
+      "data": {
+        "item": {
+          "title": "The work item: key, url and title",
+          "type": "object"
+        },
+        "triaged": {
+          "title": "The work item has a triage comment",
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

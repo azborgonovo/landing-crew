@@ -1,0 +1,36 @@
+{
+  "signals": {
+    "workspace.dirty": {
+      "data": {
+        "reason": {
+          "title": "What changed on the branch",
+          "type": "string"
+        }
+      }
+    },
+    "workspace.clean": {
+      "data": {
+        "reason": {
+          "title": "What changed on the branch",
+          "type": "string"
+        }
+      }
+    },
+    "agent.active": {
+      "data": {
+        "reason": {
+          "title": "What changed on the branch",
+          "type": "string"
+        }
+      }
+    },
+    "agent.gone": {
+      "data": {
+        "reason": {
+          "title": "What changed on the branch",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "signals": {
+    "change.opened": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        }
+      }
+    },
+    "change.closed": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        }
+      }
+    },
+    "change.needs_rebase": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        },
+        "sha": {
+          "title": "The head commit",
+          "type": "string"
+        },
+        "shared": {
+          "title": "Other people pushed to the branch",
+          "type": "boolean"
+        }
+      }
+    },
+    "ci.failed": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        },
+        "pipeline": {
+          "title": "The id of the pipeline",
+          "type": "number"
+        },
+        "sha": {
+          "title": "The commit of the pipeline",
+          "type": "string"
+        },
+        "failed_jobs": {
+          "title": "The names of the failed jobs",
+          "type": "array"
+        },
+        "cause": {
+          "title": "own, shared or none",
+          "type": "string"
+        }
+      }
+    },
+    "review.submitted": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        },
+        "reason": {
+          "title": "review, threads or bot",
+          "type": "string"
+        },
+        "threads": {
+          "title": "The unresolved threads",
+          "type": "number"
+        },
+        "thread_count": {
+          "title": "The new threads of one person",
+          "type": "number"
+        }
+      }
+    },
+    "review.bot_unmatched": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        }
+      }
+    },
+    "review.requested": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        }
+      }
+    },
+    "change.merged": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        },
+        "sha": {
+          "title": "The merged commit",
+          "type": "string"
+        },
+        "merged_at": {
+          "title": "The time of the merge",
+          "type": "string"
+        }
+      }
+    },
+    "deploy.succeeded": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        },
+        "env": {
+          "title": "The environment",
+          "type": "string"
+        },
+        "sha": {
+          "title": "The deployed commit",
+          "type": "string"
+        }
+      }
+    },
+    "deploy.unavailable": {
+      "data": {
+        "change": {
+          "title": "The merge request: ref, url, repo, branch, title, mine and draft",
+          "type": "object"
+        },
+        "env": {
+          "title": "The production environment names",
+          "type": "string"
+        },
+        "reason": {
+          "title": "Why no deploy counts",
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { defaults, type Config } from '../src/config/index.ts'
-import type { Instant, Signal } from '../src/core/index.ts'
+import type { Instant, Signal, SignalReceived } from '../src/core/index.ts'
 import { GUARD_RULES_FILE, tick, type Engine } from '../src/loop/index.ts'
 import type { InputPort } from '../src/ports/index.ts'
 import { LAST_TICK } from '../src/store/index.ts'
@@ -96,9 +96,34 @@ describe('Loop boundary tests', () => {
 })
 
 describe('Loop contract tests', () => {
+  test('the engine polls a source of your own, keeps its cursor, and takes its first poll as the baseline', async () => {
+    const own = fileURLToPath(new URL('./fixtures/own-source.mjs', import.meta.url))
+    const base = config()
+    const off = Object.fromEntries(Object.entries(base.sources).map(([name, s]) => [name, { ...s, enabled: false }]))
+    const e = {
+      ...buildEngine({
+        ...base,
+        sources: { ...off, alerts: { program: own, options: { base_url: 'https://alerts.example' } } },
+        steps: { ...base.steps, 'investigate-alert': { description: 'Investigate an alert.', on: { signal: 'alert.fired' } } }
+      }, tempDir()),
+      runtime: null, notify: null
+    }
+    await tick({ ...e, now: () => at(0) })
+    await tick({ ...e, now: () => at(5) })
+    const received = e.store.read().filter((x) => x.type === 'signal.received').map((x) => x.payload as SignalReceived)
+    assert.deepEqual(received.map((r) => [r.signal.id, r.baseline]), [['alerts:1', true], ['alerts:2', false]])
+    const data = received[1]!.signal.data as { since: unknown; options: unknown; kinds: string[] }
+    assert.deepEqual(data.since, { n: 1 })
+    assert.deepEqual(data.options, { base_url: 'https://alerts.example' })
+    assert.ok(data.kinds.includes('alert.fired'))
+    assert.deepEqual(e.store.getMeta('cursors'), { alerts: { n: 2 } })
+  })
+
   test('tick_command_contract', () => {
     const dir = tempDir()
-    writeFileSync(join(dir, 'landing-crew.local.json'), JSON.stringify({ adapters: { codeHost: '', tracker: '', workstation: '', runtime: '', notify: '' } }))
+    writeFileSync(join(dir, 'landing-crew.local.json'), JSON.stringify({
+      sources: { codeHost: { enabled: false }, tracker: { enabled: false }, workstation: { enabled: false } }, adapters: { runtime: '', notify: '' }
+    }))
     const env = { ...process.env, LANDING_CREW_DATA: dir }
     const ticked = spawnSync(process.execPath, [CLI, 'tick'], { env, encoding: 'utf8' })
     assert.equal(ticked.status, 0, ticked.stderr)

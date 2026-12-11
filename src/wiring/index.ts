@@ -3,67 +3,72 @@
 import { join } from 'node:path'
 import { PROJECTIONS, type Health } from '../api/index.ts'
 import { openCards } from '../autonomy/index.ts'
-import { codePath, configErrors, expandHome, unitGoal, type Config } from '../config/index.ts'
-import { projectUnits } from '../delivery/index.ts'
+import { codePath, configErrors, defaults, enabledKinds, expandHome, signalKinds, sourceOn, stepObjects, unitGoal, type Config } from '../config/index.ts'
+import { buildModel, projectUnits } from '../delivery/index.ts'
 import { readLeases, runViews } from '../dispatch/index.ts'
 import type { Engine } from '../loop/index.ts'
 import { inputPort, notifyPort, runtimePort, type InputPort } from '../ports/index.ts'
+import { planModel, stepSignalKinds } from '../steps/index.ts'
 import { Store } from '../store/index.ts'
 
 export function deliveryConfig(config: Config): Engine['delivery'] {
   return {
     goal: unitGoal(config),
-    enabledKinds: config.enabledKinds,
+    enabledKinds: enabledKinds(config.steps),
     trackerName: config.tracker.name,
     keyPattern: config.tracker.keyPattern,
-    verifyAfterMin: config.delivery.verifyAfterMin,
+    prodEnvironments: config.codeHost.prodEnvironments,
+    provides: Object.fromEntries(Object.entries(config.steps).flatMap(([id, step]) => (step.provides ? [[id, step.provides]] : []))),
     deployStuckMin: config.delivery.deployStuckMin,
     watchWindowMin: config.delivery.watchWindowMin,
-    flags: config.delivery.flags
+    flags: config.delivery.flags,
+    ownSteps: Object.keys(config.steps).filter((id) => !Object.hasOwn(defaults.steps, id)),
+    signalKinds: stepSignalKinds(config.steps)
   }
 }
 
 export function registerProjections(store: Store, config: Config, now: () => string): void {
   const delivery = deliveryConfig(config)
-  store.registerProjection(PROJECTIONS.units, (events) => projectUnits(events, now(), delivery))
+  store.registerProjection(PROJECTIONS.units, (events) => {
+    const at = now()
+    const model = buildModel(events, delivery)
+    return projectUnits(model, at, delivery, planModel(model, at, { delivery, steps: config.steps }))
+  })
   store.registerProjection(PROJECTIONS.cards, (events) => openCards(events))
   store.registerProjection(PROJECTIONS.runs, (events) => runViews(events))
   store.registerProjection(PROJECTIONS.health, (events): Health => ({ runtime_broken: readLeases(events).runtimeBroken }))
 }
 
-export function buildEngine(config: Config, dir: string): Engine {
+export function buildEngine(loaded: Config, dir: string): Engine {
+  const config = { ...loaded, steps: stepObjects(loaded.steps) }
   const store = new Store(dir)
   const now = () => new Date().toISOString()
   registerProjections(store, config, now)
   const call = { timeoutMs: config.adapterTimeoutSec * 1000, env: { LANDING_CREW_ADAPTER_STATE: join(store.stateDir, 'adapters') } }
-  const on = (kind: string) => config.enabledKinds.includes(kind)
+  const on = (kind: string) => enabledKinds(config.steps).includes(kind)
   const program = (port: string): string | null => (config.adapters[port] ? codePath(config.adapters[port]!) : null)
 
-  const inputs: InputPort[] = []
-  const codeHost = program('codeHost')
-  if (codeHost) {
-    inputs.push(inputPort('codeHost', codeHost, {
-      wants: {
-        review: on('review'), rebase: on('rebase'), fix_ci: on('fix-ci'), comments: on('address-comments'),
-        delivery: unitGoal(config) !== 'IN_REVIEW'
-      },
+  // The default sources keep the names of the ports, because Intake keeps each cursor under the name.
+  const defaultOptions: Record<string, () => Record<string, unknown> | null> = {
+    codeHost: () => ({
       bot_username: config.codeHost.botUsername,
       bot_summary_marker: config.codeHost.botSummaryMarker,
       settle_min: config.codeHost.settleMin,
       review_min_threads: config.codeHost.reviewMinThreads,
       rebase_behind_min: config.codeHost.rebaseBehindMin,
       prod_environments: config.codeHost.prodEnvironments
-    }, call))
+    }),
+    tracker: () => (on('triage') && config.tracker.triageQuery
+      ? { name: config.tracker.name, triage_query: config.tracker.triageQuery, triage_done_marker: config.tracker.triageDoneMarker }
+      : null),
+    workstation: () => ({ root: expandHome(config.codeHost.root) })
   }
-  const tracker = program('tracker')
-  if (tracker && on('triage') && config.tracker.triageQuery) {
-    inputs.push(inputPort('tracker', tracker, {
-      name: config.tracker.name, triage_query: config.tracker.triageQuery, triage_done_marker: config.tracker.triageDoneMarker
-    }, call))
-  }
-  const workstation = program('workstation')
-  if (workstation) {
-    inputs.push(inputPort('workstation', workstation, { root: expandHome(config.codeHost.root) }, call))
+  const kinds = signalKinds(config.steps, unitGoal(config))
+  const inputs: InputPort[] = []
+  for (const [name, source] of Object.entries(config.sources)) {
+    if (!sourceOn(source)) continue
+    const options = Object.hasOwn(defaultOptions, name) ? defaultOptions[name]!() : source.options ?? {}
+    if (options) inputs.push(inputPort(name, codePath(source.program), options, call, kinds))
   }
   const runtime = program('runtime')
   const notify = program('notify')
@@ -71,29 +76,25 @@ export function buildEngine(config: Config, dir: string): Engine {
     store,
     now,
     delivery: deliveryConfig(config),
+    steps: config.steps,
     autonomy: {
-      classes: config.autonomy.classes,
-      startLevels: config.autonomy.startLevels,
+      steps: config.steps,
       promoteAfter: config.autonomy.promoteAfter,
       precedentDays: config.autonomy.precedentDays,
       decisionExpiryMin: config.decisionExpiryMin,
       actionRules: config.autonomy.actionRules,
-      skills: config.skills,
       guardTtlSec: config.guardTtlSec,
       guardScope: [expandHome(config.automationsWorktree)]
     },
     dispatch: {
-      skills: config.skills,
-      bareCommandKinds: config.bareCommandKinds,
-      unchainableKinds: config.unchainableKinds,
+      steps: config.steps,
       maxRunning: config.maxRunning,
       closeAfterIdleMin: config.closeAfterIdleMin,
-      keepOpenKinds: config.keepOpenKinds,
       releaseLockAfterMin: config.releaseLockAfterMin,
       jobTimeoutMin: config.jobTimeoutMin,
-      dailyLimits: config.dailyLimits,
       blockedNotifyMin: config.blockedNotifyMin,
       workdir: expandHome(config.automationsWorktree),
+      reportDir: join(expandHome(config.automationsWorktree), '.landing-crew', 'reports'),
       runtimeName: runtime ? runtime.replace(/^.*adapters\/([^/]+)\/.*$/, '$1') : 'none'
     },
     inputs,
@@ -104,6 +105,6 @@ export function buildEngine(config: Config, dir: string): Engine {
       outcome_summary_prompt_file: config.outcome.summaryPromptFile ? codePath(config.outcome.summaryPromptFile) : ''
     }, call) : null,
     notify: notify ? notifyPort(notify, { timeoutMs: 15_000 }) : null,
-    configErrors: configErrors(config)
+    configErrors: configErrors(loaded)
   }
 }

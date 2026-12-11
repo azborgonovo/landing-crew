@@ -2,9 +2,10 @@
 // The Orca adapter for the AgentRuntime port. Each run is a plain Claude terminal in the work folder,
 // so the agent asks its questions in its own session and you answer there.
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { isReport, type RunReport } from '../../src/core/index.ts'
 import { exec, Failure, serve, stateDir } from '../shared/io.ts'
 
 interface Options {
@@ -23,7 +24,7 @@ const SUMMARY_CACHE = join(DIR, 'summaries.json')
 const RUNS_FILE = join(DIR, 'runs.json')
 const SESSIONS_DIR = join(DIR, 'sessions')
 
-interface RunRecord { workdir: string; spec: string }
+interface RunRecord { workdir: string; spec: string; report_path?: string }
 
 const runs = (): Record<string, RunRecord> =>
   existsSync(RUNS_FILE) ? (JSON.parse(readFileSync(RUNS_FILE, 'utf8')) as Record<string, RunRecord>) : {}
@@ -58,15 +59,34 @@ async function refresh(workdir: string): Promise<void> {
   else process.stderr.write(`Could not move ${workdir} to origin/main\n`)
 }
 
+/** Makes the folder of the report file. If the file is in the work folder, its top folder there goes into the git exclude file. */
+async function prepareReport(workdir: string, path: string): Promise<void> {
+  mkdirSync(dirname(path), { recursive: true })
+  const top = relative(workdir, path).split(/[\\/]/)[0]
+  if (!top || top === '..' || isAbsolute(top)) return
+  // In a linked worktree the exclude file is in the common git folder, which only git can tell.
+  const git = await exec('git', ['-C', workdir, 'rev-parse', '--git-path', 'info/exclude'], { timeoutMs: 60_000 })
+  if (git.code !== 0) return void process.stderr.write(`Could not find the git exclude file of ${workdir}\n`)
+  const file = resolve(workdir, git.stdout.trim())
+  const entry = `${top}/`
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : ''
+  if (text.split(/\r?\n/).includes(entry)) return
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${entry}\n`)
+}
+
 async function start(r: Json): Promise<unknown> {
   await ready()
   const workdir = String(r.workdir)
   await refresh(workdir)
+  const reportPath = typeof r.report_path === 'string' && r.report_path ? r.report_path : null
+  if (reportPath) await prepareReport(workdir, reportPath)
   const out = await orca(['agent', 'launch', '--agent', 'claude', '--surface', 'terminal', '--worktree', `path:${workdir}`, '--prompt', String(r.spec)])
   const handle = out.result?.outcome?.handle
   if (out.ok === false) throw new Failure('unavailable', `orca agent launch failed: ${JSON.stringify(out.error ?? out).slice(0, 300)}`)
   if (typeof handle !== 'string') throw new Failure('invalid', `orca agent launch gave no handle: ${JSON.stringify(out).slice(0, 300)}`)
-  return { handle: remember(`terminal:${handle}`, { workdir, spec: String(r.spec) }) }
+  const report = reportPath ? { report_path: reportPath } : {}
+  return { handle: remember(`terminal:${handle}`, { workdir, spec: String(r.spec), ...report }) }
 }
 
 const hash = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16)
@@ -216,6 +236,27 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   return ask(words)
 }
 
+/**
+ * The report that the agent wrote to the report path of its run, or null when the file is missing or
+ * not valid, or when you typed in the session after it, because then it describes an earlier stop.
+ */
+function readReport(handle: string): RunReport | null {
+  const path = runs()[handle]?.report_path
+  if (!path || !existsSync(path)) return null
+  let report: unknown
+  try { report = JSON.parse(readFileSync(path, 'utf8')) } catch { return null }
+  return isReport(report) && !typedSince(handle, statSync(path).mtimeMs) ? report : null
+}
+
+const typedSince = (handle: string, atMs: number): boolean =>
+  (savedRecords(handle) ?? []).some((r) => userText(r) !== null && Date.parse(String(r.timestamp)) > atMs)
+
+function fromReport(handle: string, report: RunReport): unknown {
+  if (report.status !== 'needs_input') return { state: 'done', outcome: report.status, evidence: report.summary, report }
+  const question = report.question!
+  return { state: 'needs_input', question: { id: `report:${hash(handle + question)}`, text: clip(question), summary: report.summary }, report }
+}
+
 const isGone = (show: Json): boolean => {
   const t = show.result?.terminal
   // Orca keeps a record of a closed terminal for some time, with an exit cause.
@@ -235,7 +276,10 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   // A terminal whose tab the user closed still runs, so it keeps its state and waits for the user like any other.
   if (t.agentWait != null) return waitsOnTool(t)
   const wait = await waitIdle(handle)
-  if (wait.ok !== false) return bareOutcome(handle, o)
+  if (wait.ok !== false) {
+    const report = readReport(`terminal:${handle}`)
+    return report ? fromReport(`terminal:${handle}`, report) : bareOutcome(handle, o)
+  }
   switch (wait.error?.code) {
     case 'timeout': return { state: 'working' }
     case 'terminal_handle_stale': return forget(`terminal:${handle}`, { state: 'stopped' })
@@ -279,6 +323,7 @@ function forget<T>(handle: string, answer: T): T {
     const folder = file.slice(0, -'.jsonl'.length)
     if (existsSync(folder)) renameSync(folder, join(SESSIONS_DIR, basename(folder)))
   }
+  if (run.report_path) rmSync(run.report_path, { force: true })
   delete all[handle]
   writeFileSync(RUNS_FILE, JSON.stringify(all))
   return answer

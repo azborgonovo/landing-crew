@@ -1,15 +1,21 @@
-// Computes the state of each unit from evidence, compares it with the unit's goal, and returns
-// the next intents. A pure function of the events and the time.
+// Computes the state of each unit from evidence, compares it with the unit's goal, and plans the
+// intents that the triggers of the caller give. A pure function of the events and the time.
 import { envelope, maxTime, minutes, ms, notice, stableId, utcDay, type Envelope, type Instant, type Intent, type UnitView } from '../core/index.ts'
-import { buildModel, type Change, type DeliveryConfig, type Model, type Seen, type Unit } from './model.ts'
+import { type Change, type DeliveryConfig, type Model, type Run, type Seen, type Unit } from './model.ts'
 
 export const STATES = [
   'NEW', 'DEFINED', 'DECIDED', 'IN_REVIEW', 'MERGED', 'DEPLOYED', 'VERIFYING', 'VERIFIED', 'RELEASED', 'ANNOUNCED', 'CLOSED'
 ]
 const rank = (state: string): number => STATES.indexOf(state)
 
-/** Verify evidence that says production had no traffic on the change keeps the unit in VERIFYING. */
+/** The evidence that a run can provide to the state machine. */
+export const EVIDENCE = ['verified', 'released', 'announced']
+
+/** For a verify run with no `traffic` fact: a summary or evidence that says production had no traffic on the change keeps the unit in VERIFYING. */
 const NO_TRAFFIC = /no traffic|traffic:\s*none/i
+
+const noTraffic = (r: Run): boolean =>
+  r.facts?.traffic !== undefined ? r.facts.traffic === 'none' : NO_TRAFFIC.test(r.summary ?? '') || NO_TRAFFIC.test(r.evidence)
 
 export interface UnitState {
   state: string
@@ -18,7 +24,7 @@ export interface UnitState {
   since: Instant | null
 }
 
-const latest = (list: Seen[]): Seen | undefined =>
+export const latest = (list: Seen[]): Seen | undefined =>
   list.reduce<Seen | undefined>((a, b) => (!a || ms(b.received) >= ms(a.received) ? b : a), undefined)
 
 const liveChanges = (u: Unit): Change[] => [...u.changes.values()].filter((c) => !c.closed)
@@ -27,6 +33,7 @@ const liveChanges = (u: Unit): Change[] => [...u.changes.values()].filter((c) =>
 const deployedAt = (c: Change): Instant | null => maxTime(c.deploys.map((d) => d.signal.at))
 
 function forwardState(u: Unit, now: Instant, config: DeliveryConfig): UnitState {
+  const gives = (r: Run, evidence: string) => r.kinds.some((k) => config.provides[k]?.includes(evidence))
   if (u.role === 'reviewer') {
     const open = [...u.changes.values()].some((c) => c.open)
     return { state: open ? 'IN_REVIEW' : 'CLOSED', mark: null, since: null }
@@ -43,11 +50,11 @@ function forwardState(u: Unit, now: Instant, config: DeliveryConfig): UnitState 
   const deployed = maxTime(live.map((c) => deployedAt(c)!))!
   // A retry forgets the verify runs before it, so a failed or stopped one no longer marks the unit.
   const from = maxTime([deployed, u.retriedAt].filter((t): t is Instant => !!t))!
-  const verify = u.runs.filter((r) => r.kinds.includes('verify') && ms(r.at) >= ms(from)).at(-1)
+  const verify = u.runs.filter((r) => gives(r, 'verified') && ms(r.at) >= ms(from)).at(-1)
   if (!verify) return { state: 'DEPLOYED', mark: null, since: deployed }
   if (verify.outcome === null) return { state: 'VERIFYING', mark: null, since: verify.at }
   if (verify.outcome !== 'succeeded') return { state: 'DEPLOYED', mark: 'verify failed', since: deployed }
-  if (NO_TRAFFIC.test(verify.evidence)) return { state: 'VERIFYING', mark: 'no traffic yet', since: verify.finishedAt }
+  if (noTraffic(verify)) return { state: 'VERIFYING', mark: 'no traffic yet', since: verify.finishedAt }
   const verified = verify.finishedAt!
 
   let released: Instant | null = verified
@@ -55,13 +62,15 @@ function forwardState(u: Unit, now: Instant, config: DeliveryConfig): UnitState 
     const flag = latest(u.flags)
     released = flag && flag.signal.data?.state === 'on' ? maxTime([flag.received, verified]) : null
   }
+  const releaseRun = u.runs.filter((r) => gives(r, 'released') && r.outcome === 'succeeded').at(-1)
+  if (!released && releaseRun) released = maxTime([releaseRun.finishedAt!, verified])
   if (!released) return { state: 'VERIFIED', mark: null, since: verified }
 
   let announced: Instant | null = null
   if (u.announced) announced = u.announced.received
-  else if (!config.enabledKinds.includes('announce')) announced = released
-  else if (u.runs.some((r) => r.kinds.includes('announce') && r.outcome === 'succeeded')) {
-    announced = u.runs.filter((r) => r.kinds.includes('announce')).at(-1)!.finishedAt
+  else if (!config.enabledKinds.some((k) => config.provides[k]?.includes('announced'))) announced = released
+  else if (u.runs.some((r) => gives(r, 'announced') && r.outcome === 'succeeded')) {
+    announced = u.runs.filter((r) => gives(r, 'announced')).at(-1)!.finishedAt
   }
   if (!announced) return { state: 'RELEASED', mark: null, since: released }
   if (ms(now) - ms(released) < minutes(config.watchWindowMin)) return { state: 'ANNOUNCED', mark: null, since: announced }
@@ -78,23 +87,66 @@ export function unitState(u: Unit, now: Instant, config: DeliveryConfig): UnitSt
   return { state: 'REGRESSED', mark, since: (regression ?? revert)!.received }
 }
 
-interface Planned {
+export interface Planned {
   intents: Intent[]
   events: Envelope[]
   /** The next intent kind of each unit, or `wait`, for the unit view. */
   next: Map<string, string>
+  /** The label of the next intent of each unit, or its kind. */
+  labels: Map<string, string>
   states: Map<string, UnitState>
 }
 
-const enabled = (config: DeliveryConfig, kind: string): boolean => config.enabledKinds.includes(kind)
+/**
+ * The intents and events of the steps on one unit. The caller of the planner gives them. `wait` is
+ * true when a step waits for the delay of its state trigger.
+ */
+export type Triggers = (u: Unit, st: UnitState, model: Model, now: Instant) => { intents: Intent[]; events: Envelope[]; wait?: boolean }
+
+/** Every state that a unit with a lifecycle can have. */
+export const UNIT_STATES = [...STATES, 'REGRESSED', 'ABANDONED']
+
+/** The evidence of one entry into a state: the ids of its signals, and whether one of them is a baseline. */
+export interface Entry {
+  ids: string[]
+  baseline: boolean
+}
+
+/**
+ * The entries into the state of the unit that signals prove. The production deploys of the live
+ * changes make one entry into DEPLOYED. Each regression and each revert is an entry into REGRESSED.
+ * Any other state has no signal evidence.
+ */
+export function stateEntries(u: Unit, st: UnitState): Entry[] {
+  const entry = (list: Seen[]): Entry => ({ ids: list.map((s) => s.signal.id), baseline: list.some((s) => s.baseline) })
+  if (st.state === 'DEPLOYED') return [entry(liveChanges(u).flatMap((c) => c.deploys))]
+  if (st.state === 'REGRESSED') {
+    return [...u.regressions, ...[...u.changes.values()].flatMap((c) => (c.reverted ? [c.reverted] : []))].map((s) => entry([s]))
+  }
+  return []
+}
+
+/** True for a state from the goal of the unit up to CLOSED: the unit stops at its goal. */
+export function pastGoal(u: Unit, st: UnitState, config: DeliveryConfig): boolean {
+  return rank(st.state) >= rank(goalFor(u, config)) && st.state !== 'CLOSED'
+}
+
+/** True when the unit waits for evidence from outside, on its way to its goal. */
+function waits(u: Unit, st: UnitState, config: DeliveryConfig): boolean {
+  if (rank(st.state) < 0 || pastGoal(u, st, config)) return false
+  if (st.state === 'MERGED') return !liveChanges(u).some((c) => c.deployUnavailable)
+  return ['VERIFYING', 'VERIFIED', 'RELEASED'].includes(st.state)
+}
+
 
 export function goalFor(u: Unit, config: DeliveryConfig): string {
   return u.role === 'reviewer' ? 'CLOSED' : config.goal
 }
 
-function makeIntent(kind: string, u: Unit, c: Change | null, signals: string[], reason: string,
+/** An intent on a change of the unit, or on the whole unit when `c` is null. */
+export function makeIntent(kind: string, u: Unit, c: Change | null, signals: string[], reason: string,
   facts?: Record<string, boolean>, causedBy: string | null = null): Intent {
-  const refs = c ? [c.info.ref, `branch:${c.info.repo}@${c.info.branch}`] : [...u.changes.keys()].concat(u.item ? [u.item.ref] : [])
+  const refs = c ? [c.info.ref, `branch:${c.info.repo}@${c.info.branch}`] : u.role === 'signal' ? [u.id] : unitRefs(u)
   return {
     id: stableId('intent', kind, u.id, ...signals),
     kind,
@@ -109,140 +161,27 @@ function makeIntent(kind: string, u: Unit, c: Change | null, signals: string[], 
   }
 }
 
-const pending = (list: Seen[], model: Model): Seen[] =>
-  list.filter((s) => !s.baseline && !model.consumed.has(s.signal.id))
+/** The state and the goal of a unit with the role `signal`, which has no lifecycle. */
+export const NO_STATE: UnitState = { state: 'NONE', mark: null, since: null }
 
-function changeTriggers(u: Unit, c: Change, model: Model, now: Instant, out: Planned, config: DeliveryConfig): void {
-  const on = (kind: string) => enabled(config, kind)
-  const runsOnChange = u.runs.filter((r) => r.refs.includes(c.info.ref))
-  const lastRunAt = maxTime(runsOnChange.map((r) => r.at))
-
-  const rebase = latest(c.rebase)
-  const rebasePending = !!rebase && on('rebase') && pending([rebase], model).length > 0
-  if (rebasePending) {
-    const sha = String(rebase.signal.data?.sha ?? '').slice(0, 7)
-    out.intents.push(makeIntent('rebase', u, c, [rebase.signal.id], `needs rebase at ${sha}`,
-      { shared_branch: rebase.signal.data?.shared === true }))
+/** The states and the notifications of each unit, with the intents of `triggers`. */
+export function planWithModel(model: Model, now: Instant, config: DeliveryConfig, triggers: Triggers): Planned {
+  const out: Planned = { intents: [], events: [], next: new Map(), labels: new Map(), states: new Map() }
+  const first = (u: Unit, i: Intent | undefined) => {
+    if (!i) return
+    out.next.set(u.id, i.kind)
+    out.labels.set(u.id, i.label ?? i.kind)
   }
-
-  const ci = latest(c.ci)
-  // A rebase starts a new pipeline, and a run after the failure already pushed: the next pipeline decides.
-  const ciFresh = !!ci && (!lastRunAt || ms(ci.received) > ms(lastRunAt))
-  if (ci && on('fix-ci') && !rebasePending && ciFresh && pending([ci], model).length > 0) {
-    const cause = ci.signal.data?.cause
-    const jobs = ((ci.signal.data?.failed_jobs as string[] | undefined) ?? []).join(', ')
-    if (cause === 'own') {
-      out.intents.push(makeIntent('fix-ci', u, c, [ci.signal.id], `pipeline ${ci.signal.data?.pipeline} failed: ${jobs}`,
-        undefined, ci.causedBy ?? null))
-    } else {
-      const reason = cause === 'shared' ? 'the target branch fails the same jobs' : 'no job failed in the code'
-      out.events.push(skipped(u, [ci.signal.id], `fix-ci: ${reason}`, now))
-      if (cause === 'shared') out.events.push(notice(now, 'Claude skipped fix-ci', `${c.info.url}: ${reason}`, [c.info.ref]))
-    }
-  }
-
-  const drift = pending(c.botUnmatched, model)
-  if (drift.length) {
-    out.events.push(skipped(u, drift.map((s) => s.signal.id), 'the review bot posted no note that starts with its summary marker', now))
-    out.events.push(notice(now, 'Claude ignores the review bot', `${c.info.url}: no note of the bot matches the summary marker`, [c.info.ref]))
-  }
-
-  const comments = pending(c.comments, model).filter((s) => !s.causedBy)
-  if (comments.length && on('address-comments')) {
-    const last = latest(comments)!
-    const ids = comments.map((s) => s.signal.id)
-    if (Number(last.signal.data?.threads ?? 0) === 0) {
-      out.events.push(skipped(u, ids, 'address-comments: no unresolved threads', now))
-    } else {
-      out.intents.push(makeIntent('address-comments', u, c, ids, describeComments(comments)))
-    }
-  }
-}
-
-function describeComments(list: Seen[]): string {
-  const reasons = list.map((s) => s.signal.data?.reason)
-  const threads = list.filter((s) => s.signal.data?.reason === 'threads')
-    .reduce((n, s) => n + Number(s.signal.data?.thread_count ?? 1), 0)
-  const parts: string[] = []
-  if (reasons.includes('review')) parts.push('review submitted')
-  if (reasons.includes('bot')) parts.push('bot summary')
-  if (threads === 1) parts.push('1 unresolved thread')
-  if (threads > 1) parts.push(`${threads} unresolved threads`)
-  return parts.join(', ')
-}
-
-const skipped = (u: Unit, signals: string[], reason: string, now: Instant): Envelope =>
-  envelope('unit.trigger_skipped', now, [], { unit: u.id, signals, reason }, stableId('skip', u.id, ...signals))
-
-/** The step after a late state, with the reason the intent gives. */
-const LATE_STEPS: Record<string, [kind: string, reason: string]> = {
-  VERIFIED: ['release', 'verified, the feature flag is off'],
-  RELEASED: ['announce', 'released to users']
-}
-
-function lifecycle(u: Unit, st: UnitState, model: Model, now: Instant, out: Planned, config: DeliveryConfig): string | null {
-  const on = (kind: string) => enabled(config, kind)
-  const goal = goalFor(u, config)
-  if (st.state === 'REGRESSED') {
-    const ids = [...u.regressions.map((s) => s.signal.id), ...[...u.changes.values()].flatMap((c) => c.reverted ? [c.reverted.signal.id] : [])]
-    const open = ids.filter((id) => !model.consumed.has(id))
-    if (open.length && on('open-regression')) {
-      out.intents.push(makeIntent('open-regression', u, null, open, st.mark ?? 'regressed'))
-      return 'open-regression'
-    }
-    return null
-  }
-  if (rank(st.state) < 0 || rank(st.state) >= rank(goal)) {
-    if (st.state === 'CLOSED' && u.item && on('close') && u.role === 'author') {
-      const id = `${u.id}:close`
-      if (!model.consumed.has(id)) {
-        out.intents.push(makeIntent('close', u, null, [id], 'watch window passed with no regression'))
-        return 'close'
-      }
-    }
-    return null
-  }
-  switch (st.state) {
-    case 'DEPLOYED': {
-      if (!on('verify') || st.mark === 'verify failed') return null
-      const deploys = liveChanges(u).flatMap((c) => c.deploys)
-      const retry = u.retriedAt ? `${u.id}:retry@${u.retriedAt}` : null
-      const retrying = retry !== null && !model.consumed.has(retry)
-      // A unit that was already in production when the adapter first ran was checked before.
-      if (!retrying && deploys.some((d) => d.baseline)) return null
-      const deployIds = deploys.map((d) => d.signal.id)
-      if (!retrying && deployIds.every((id) => model.consumed.has(id))) return null
-      const ids = retrying ? [...deployIds, retry] : deployIds
-      if (ms(now) - ms(st.since!) < minutes(config.verifyAfterMin)) return 'wait'
-      out.intents.push(makeIntent('verify', u, null, ids, `in production since ${st.since!.slice(0, 16).replace('T', ' ')} UTC`))
-      return 'verify'
-    }
-    case 'VERIFIED':
-    case 'RELEASED': {
-      const [kind, reason] = LATE_STEPS[st.state]!
-      const id = `${u.id}:${kind}`
-      if (!on(kind) || model.consumed.has(id)) return 'wait'
-      out.intents.push(makeIntent(kind, u, null, [id], reason))
-      return kind
-    }
-    case 'MERGED':
-      // A unit whose project never deployed to production is not followed further.
-      return liveChanges(u).some((c) => c.deployUnavailable) ? null : 'wait'
-    case 'VERIFYING':
-      return 'wait'
-    default:
-      return null
-  }
-}
-
-export function plan(events: Envelope[], now: Instant, config: DeliveryConfig): { intents: Intent[]; events: Envelope[] } {
-  return planWithModel(buildModel(events, config), now, config)
-}
-
-export function planWithModel(model: Model, now: Instant, config: DeliveryConfig): Planned {
-  const out: Planned = { intents: [], events: [], next: new Map(), states: new Map() }
   const stuck: Unit[] = []
   for (const u of model.units.values()) {
+    if (u.role === 'signal') {
+      if (u.paused) continue
+      const t = triggers(u, NO_STATE, model, now)
+      out.intents.push(...t.intents)
+      out.events.push(...t.events)
+      first(u, t.intents[0])
+      continue
+    }
     const st = unitState(u, now, config)
     out.states.set(u.id, st)
     if (u.lastState?.state !== st.state) {
@@ -257,24 +196,11 @@ export function planWithModel(model: Model, now: Instant, config: DeliveryConfig
     }
     if (u.paused) continue
     const before = out.intents.length
-    if (u.role === 'reviewer') {
-      for (const c of u.changes.values()) {
-        const requests = pending(c.reviewRequests, model)
-        if (c.open && requests.length && enabled(config, 'review')) {
-          out.intents.push(makeIntent('review', u, c, requests.map((s) => s.signal.id), 'review requested'))
-        }
-      }
-    } else {
-      for (const c of u.changes.values()) if (c.open && c.info.mine) changeTriggers(u, c, model, now, out, config)
-      const triage = pending(u.triage, model)
-      if (triage.length && enabled(config, 'triage') && u.item) {
-        out.intents.push(makeIntent('triage', u, null, triage.map((s) => s.signal.id), 'matched the triage query'))
-      }
-    }
-    const step = lifecycle(u, st, model, now, out, config)
-    const first = out.intents.slice(before)[0]?.kind
-    const next = first ?? step
-    if (next) out.next.set(u.id, next)
+    const t = triggers(u, st, model, now)
+    out.intents.push(...t.intents)
+    out.events.push(...t.events)
+    first(u, out.intents.slice(before)[0])
+    if (!out.next.has(u.id) && (t.wait || waits(u, st, config))) out.next.set(u.id, 'wait')
     if (st.state === 'MERGED' && u.role === 'author' && !liveChanges(u).some((c) => c.deployUnavailable)
       && ms(now) - ms(st.since!) >= minutes(config.deployStuckMin)) stuck.push(u)
   }
@@ -287,17 +213,24 @@ export function planWithModel(model: Model, now: Instant, config: DeliveryConfig
   return out
 }
 
+/** The event of the signals that a step used with no run. */
+export const skipEvent = (u: Unit, signals: string[], reason: string, now: Instant, step: string, config: DeliveryConfig): Envelope =>
+  envelope('unit.trigger_skipped', now, [], { unit: u.id, signals, reason, step },
+    // A default step keeps the id that the logs of earlier versions hold, without its step.
+    config.ownSteps.includes(step) ? stableId('skip', u.id, step, ...signals) : stableId('skip', u.id, ...signals))
+
 export const unitRefs = (u: Unit): string[] => [...u.changes.keys(), ...(u.item ? [u.item.ref] : [])]
 const urls = (u: Unit): string[] => [...u.changes.values()].map((c) => c.info.url)
 
-/** The unit projection that the Engine API serves. Units at their goal drop out after two weeks. */
-export function projectUnits(events: Envelope[], now: Instant, config: DeliveryConfig): UnitView[] {
-  const model = buildModel(events, config)
-  const planned = planWithModel(model, now, config)
+/**
+ * The unit projection that the Engine API serves, from the model and the plan made of it. Units at
+ * their goal drop out after two weeks.
+ */
+export function projectUnits(model: Model, now: Instant, config: DeliveryConfig, planned: Planned): UnitView[] {
   const views: UnitView[] = []
   for (const u of model.units.values()) {
-    const st = planned.states.get(u.id)!
-    const goal = goalFor(u, config)
+    const st = planned.states.get(u.id) ?? NO_STATE
+    const goal = u.role === 'signal' ? NO_STATE.state : goalFor(u, config)
     const done = rank(st.state) >= rank(goal) || st.state === 'ABANDONED'
     if (done && ms(now) - ms(u.lastActivity) > minutes(14 * 1440)) continue
     const stuckMerged = st.state === 'MERGED' && !st.mark && st.since && ms(now) - ms(st.since) >= minutes(config.deployStuckMin)
@@ -307,10 +240,11 @@ export function projectUnits(events: Envelope[], now: Instant, config: DeliveryC
       title: u.item?.title || [...u.changes.values()][0]?.info.title || u.id,
       state: st.state,
       goal,
-      refs: unitRefs(u),
+      refs: u.role === 'signal' ? [u.id] : unitRefs(u),
       urls: [...urls(u), ...(u.item?.url ? [u.item.url] : [])],
       item_url: u.item?.url || null,
       next_intent: planned.next.get(u.id) ?? null,
+      label: planned.labels.get(u.id) ?? null,
       stuck_since: stuckMerged || st.state === 'REGRESSED' ? st.since : null,
       blocked: model.blockedUnits.get(u.id) ?? null,
       paused: u.paused,

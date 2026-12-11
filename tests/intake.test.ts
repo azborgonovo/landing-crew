@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { AdapterError, envelope, type Signal, type SignalReceived } from '../src/core/index.ts'
+import { AdapterError, checkSignal, envelope, type Signal, type SignalReceived } from '../src/core/index.ts'
 import { intake, SELF_ACTOR } from '../src/intake/index.ts'
 import { callAdapter, inputPort, type InputPort } from '../src/ports/index.ts'
 import { at, change, runStarted, tempDir } from './helpers.ts'
@@ -79,6 +79,11 @@ describe('Intake contract tests', () => {
       process.stdout.write(JSON.stringify({cursor:{seen:r.since_cursor},signals:[{id:'x:1',source:'x',kind:'change.opened',refs:['change:h/r#1'],actor:'a',at:'2026-12-01T10:00:00Z',data:{}}]}))})`)
     const answer = await inputPort('x', file, {}, { timeoutMs: 5000 }).poll(7)
     assert.deepEqual((answer as { cursor: unknown }).cursor, { seen: 7 })
+  })
+
+  test('a ref of any type is neutral, and a ref with no type is not', () => {
+    assert.deepEqual(checkSignal(signal('a:1', { refs: ['alert:x'] })), [])
+    assert.deepEqual(checkSignal(signal('a:2', { refs: ['alerts.example/1'] })), ['signal.refs[0] must be a neutral ref'])
   })
 
   test('adapter_timeout', async () => {

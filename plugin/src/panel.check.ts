@@ -23,8 +23,38 @@ const busy = {
   last_tick: ago(1)
 }
 
+const labelled = {
+  ...busy,
+  decisions: [],
+  units: [],
+  runs: [
+    { lease: 'l6', unit: 'u9', kinds: ['smoke-staging'], label: 'Staging smoke test', url: mr(9), item_url: null, handle: 'terminal:t6', session_open: true, status: 'working', status_since: ago(2), outcome: null, started_at: ago(2), reason: 'deploy to staging succeeded', question: null },
+    { lease: 'l7', unit: 'u10', kinds: ['rebase', 'fix-ci'], label: 'Rebase onto main + fix-ci', url: mr(10), item_url: null, handle: 'terminal:t7', session_open: true, status: 'working', status_since: ago(6), outcome: null, started_at: ago(6), reason: 'pipeline 9 failed: lint', question: null }
+  ]
+}
+
+const reported = {
+  ...busy,
+  decisions: [],
+  units: [],
+  runs: [
+    {
+      lease: 'l8', unit: 'u11', kinds: ['fix-ci'], url: mr(11), item_url: null, handle: 'terminal:t8', session_open: true, status: 'failed', status_since: ago(5), outcome: 'failed', started_at: ago(20),
+      reason: 'pipeline 12 failed: test', question: null, summary: 'The test fails on main too, so the fix is not in this MR.',
+      evidence: [{ label: 'Pipeline 12', url: 'https://gitlab.example/my-group/app/-/pipelines/12' }, { label: 'Pipeline on main', url: 'https://gitlab.example/my-group/app/-/pipelines/10' }]
+    },
+    {
+      lease: 'l9', unit: 'u12', kinds: ['address-comments'], url: mr(12), item_url: item, handle: 'terminal:t9', session_open: true, status: 'review', status_since: ago(9), outcome: 'succeeded', started_at: ago(35),
+      reason: '2 threads from a reviewer', question: null, summary: 'Answered 2 threads and pushed 1 commit.',
+      evidence: [{ label: 'Commit abc1234', url: 'https://gitlab.example/my-group/app/-/commit/abc1234' }]
+    }
+  ]
+}
+
 export default defineCheck({
   busy: { requests: { 'inbox.status': () => busy } },
+  labelled: { requests: { 'inbox.status': () => labelled } },
+  reported: { requests: { 'inbox.status': () => reported } },
   empty: { requests: { 'inbox.status': () => ({ ok: true, units: [], decisions: [], runs: [], health: { runtime_broken: null } }) } },
   broken: { requests: { 'inbox.status': () => ({ ok: false, error: 'Set "landing-crew folder" in the settings of the Landing crew plugin to the full path of your landing-crew clone.' }) } }
 })

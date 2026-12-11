@@ -1,25 +1,26 @@
 // Takes leases, maps intents to skill commands, starts runs through the AgentRuntime port, and
 // follows each open run until it closes.
+import { join } from 'node:path'
 import {
-  AdapterError, envelope, intentSkipped, minutes, ms, notice, utcDay, uuid,
-  type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Verdict
+  AdapterError, envelope, intentSkipped, isReport, minutes, ms, notice, utcDay, uuid,
+  type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Step, type StepMoment, type Verdict
 } from '../core/index.ts'
 import type { RunPoll, RuntimePort } from '../ports/index.ts'
+import { fillTemplate, notifies } from '../steps/index.ts'
 import { idleSince, readLeases, restingSince, waitsForInput, waitsForReview, type Lease, type LeaseBook } from './leases.ts'
 
 export interface DispatchConfig {
-  skills: Record<string, string>
-  bareCommandKinds: string[]
-  unchainableKinds: string[]
+  /** Each step gives the command, the session, the chain order, the daily limit and keepOpen of its kind. */
+  steps: Record<string, Step>
   maxRunning: number
   closeAfterIdleMin: number
-  keepOpenKinds: string[]
   releaseLockAfterMin: number
   jobTimeoutMin: number
-  dailyLimits: Record<string, number>
   blockedNotifyMin: number
   workdir: string
   runtimeName: string
+  /** The folder of the report files of the runs. Without it, the spec of a run asks for no report. */
+  reportDir?: string
 }
 
 export interface DispatchInput {
@@ -34,11 +35,6 @@ export interface DispatchInput {
   /** Only follow the open runs, and start none. close-finished uses it with closeAfterIdleMin 0. */
   followOnly?: boolean
 }
-
-/** The order of the steps that share one session: a rebase first, because it starts a new pipeline. */
-const CHAIN_ORDER = ['rebase', 'fix-ci', 'address-comments']
-
-const fill = (command: string, url: string): string => command.split('{url}').join(url)
 
 /** Which tool is busy on each branch: uncommitted work or an open agent, from the workstation signals. */
 export function busyBranches(events: Envelope[]): Map<string, string> {
@@ -58,12 +54,17 @@ export function busyBranches(events: Envelope[]): Map<string, string> {
   return new Map([...agents, ...dirty])
 }
 
+const runOf = (kind: string, config: DispatchConfig): string => config.steps[kind]?.run ?? ''
+
+const kindNotifies = (kind: string, moment: StepMoment, config: DispatchConfig): boolean => {
+  const step = config.steps[kind]
+  return step !== undefined && notifies(step, moment)
+}
+
 export function chain(kinds: string[], config: DispatchConfig): string[] {
-  const alone = (k: string) => config.unchainableKinds.includes(k) || config.bareCommandKinds.includes(k)
-  const ordered = [...kinds].sort((a, b) => {
-    const ia = CHAIN_ORDER.indexOf(a), ib = CHAIN_ORDER.indexOf(b)
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
-  })
+  const alone = (k: string) => ['alone', 'bare'].includes(config.steps[k]?.session ?? '')
+  const order = (k: string) => config.steps[k]?.order ?? Infinity
+  const ordered = [...kinds].sort((a, b) => (order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0))
   const first = ordered[0]
   if (first === undefined) return []
   if (alone(first)) return [first]
@@ -75,10 +76,21 @@ export function chain(kinds: string[], config: DispatchConfig): string[] {
   return out
 }
 
-export function specFor(kinds: string[], url: string, config: DispatchConfig): string {
-  const commands = kinds.map((k) => fill(config.skills[k]!, url))
+/** A chain puts each prompt in a code span, so a value from a signal must not hold a backtick. */
+const quoted = (vars: Record<string, string> = {}): Record<string, string> =>
+  Object.fromEntries(Object.entries(vars).map(([path, value]) => [path, value.replaceAll('`', "'")]))
+
+/** The spec of a run of `kinds`. Each kind takes the vars of its first intent in `intents`. */
+export function specFor(kinds: string[], url: string, config: DispatchConfig, intents: Intent[] = []): string {
+  const commands = kinds.map((k) => fillTemplate(runOf(k, config), { ...quoted(intents.find((i) => i.kind === k)?.vars), url }))
   return commands.length === 1 ? commands[0]! : `Run \`${commands.join('`, then run `')}\`.`
 }
+
+/** The sentence that asks the agent of a run for its report. */
+export const reportRequest = (path: string): string =>
+  `Each time you stop, write a JSON report to ${path}: {"status": "succeeded", "failed" or "needs_input", ` +
+  '"summary": "what you did, or where the work stands", "question": "what you ask, only for needs_input", ' +
+  '"evidence": [{"label": "a name", "url": "a link"}], "facts": {"a name": "a text value"}}. Leave out evidence and facts when you have none.'
 
 export async function dispatch(input: DispatchInput): Promise<Envelope[]> {
   const out: Envelope[] = []
@@ -89,6 +101,9 @@ export async function dispatch(input: DispatchInput): Promise<Envelope[]> {
   if (!input.followOnly) await run.startNewRuns()
   return out
 }
+
+/** The report of a poll as an event field, or nothing when the runtime gave none or one in an unknown shape. */
+const reportOf = (poll: RunPoll): { report?: RunPoll['report'] } => (isReport(poll.report) ? { report: poll.report } : {})
 
 class Runs {
   private readonly input: DispatchInput
@@ -115,6 +130,11 @@ class Runs {
 
   private label(l: Lease): string {
     return l.started.kinds.at(-1) ?? 'run'
+  }
+
+  /** True when a step of the run notifies you at the moment. */
+  private notifies(l: Lease, moment: StepMoment): boolean {
+    return l.started.kinds.some((k) => kindNotifies(k, moment, this.c))
   }
 
   private once(l: Lease, what: string, title: string, text: string): void {
@@ -184,7 +204,7 @@ class Runs {
       const q = poll.question ?? { id: 'waiting', text: 'a tool waits for you' }
       if (!lease.needsInput.some((n) => n.id === q.id)) {
         this.out.push(envelope('run.needs_input', this.now, [`lease:${l.lease}`], {
-          lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text, ...(q.summary ? { summary: q.summary } : {})
+          lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text, ...(q.summary ? { summary: q.summary } : {}), ...reportOf(poll)
         }))
         this.input.log(`The ${what} needs you: ${q.text}`)
         this.say(`Claude ${this.label(lease)} needs you`, `${l.url ?? l.unit}: ${(q.summary ?? q.text).slice(0, 200)}`)
@@ -197,9 +217,10 @@ class Runs {
     // done
     if (!lease.finished) {
       const outcome = poll.outcome ?? 'succeeded'
-      const review = outcome === 'succeeded' && l.kinds.some((k) => this.c.keepOpenKinds.includes(k))
-      this.emit('run.finished', lease, { lease: l.lease, outcome, evidence: poll.evidence ?? '', ...(review ? { review } : {}) })
+      const review = outcome === 'succeeded' && l.kinds.some((k) => this.c.steps[k]?.show?.keepOpen === true)
+      this.emit('run.finished', lease, { lease: l.lease, outcome, evidence: poll.evidence ?? '', ...(review ? { review } : {}), ...reportOf(poll) })
       this.input.log(`The ${what} finished: ${outcome}`)
+      if (!this.notifies(lease, outcome === 'succeeded' ? 'finished' : 'failed')) return
       if (review) this.say(`Claude ${this.label(lease)} waits for your review`, l.url ?? l.unit)
       else if (outcome === 'succeeded') this.say(`Claude ${this.label(lease)} finished`, l.url ?? l.unit)
       else this.say(`Claude ${this.label(lease)} needs you`, `${l.url}: the run failed`)
@@ -310,7 +331,7 @@ class Runs {
       }
       const usable: Intent[] = []
       for (const intent of intents) {
-        const limit = this.c.dailyLimits[intent.kind]
+        const limit = this.c.steps[intent.kind]?.autonomy?.dailyLimit
         const used = counts.get(`${intent.kind}|${intent.url ?? unit}`) ?? 0
         if (limit !== undefined && used >= limit) {
           this.out.push(intentSkipped(intent, `it reached ${limit} runs today`, this.now))
@@ -318,7 +339,7 @@ class Runs {
           this.say(`Claude skipped ${intent.kind}`, `${intent.url}: it reached ${limit} runs today`)
           continue
         }
-        if (!this.c.skills[intent.kind]) {
+        if (!runOf(intent.kind, this.c)) {
           this.input.log(`No skill command for the intent kind ${intent.kind}, so ${intent.url ?? unit} waits`)
           continue
         }
@@ -332,11 +353,16 @@ class Runs {
       // Skills fetch into the clone while they set up their worktree, and parallel fetches collide.
       if (repo && startedRepos.has(repo)) continue
       const url = chosen[0]!.url ?? unit
-      const spec = specFor(kinds, url, this.c)
+      const lease = uuid()
+      // A bare session gets only its slash command, so its agent is not asked for a report.
+      const reportPath = this.c.reportDir && !(kinds.length === 1 && this.c.steps[kinds[0]!]?.session === 'bare')
+        ? join(this.c.reportDir, `${lease}.json`) : null
+      const command = specFor(kinds, url, this.c, chosen)
+      const spec = reportPath ? `${command}\n\n${reportRequest(reportPath)}` : command
       const report = chosen.some((i) => verdict.get(i.id)?.level === 'act_and_report')
       let handle: string
       try {
-        handle = (await runtime.start({ spec, workdir: this.c.workdir, title: `${kinds.at(-1)} ${url}` })).handle
+        handle = (await runtime.start({ spec, workdir: this.c.workdir, title: `${kinds.at(-1)} ${url}`, ...(reportPath ? { report_path: reportPath } : {}) })).handle
       } catch (err) {
         if (err instanceof AdapterError && err.kind === 'invalid') {
           this.broken(`the start for ${url} gave no handle: ${err.message}`)
@@ -346,15 +372,16 @@ class Runs {
         if (err instanceof AdapterError && err.kind === 'unavailable') return
         continue
       }
-      const lease = uuid()
       const payload: RunStarted & { report: boolean } = {
         lease, unit, kinds, intents: chosen.map((i) => i.id), signals: chosen.flatMap((i) => i.signals),
         repo, url, reason: chosen.map((i) => i.reason).filter(Boolean).join('; '), spec,
-        skills: Object.fromEntries(kinds.map((k) => [k, this.c.skills[k]!])), handle, runtime: this.c.runtimeName, report
+        skills: Object.fromEntries(kinds.map((k) => [k, runOf(k, this.c)])), handle, runtime: this.c.runtimeName, report,
+        label: kinds.map((k) => chosen.find((i) => i.kind === k)?.label ?? k).join(' + ')
       }
       this.out.push(envelope('run.started', this.now, [...new Set([...chosen.flatMap((i) => i.refs), `lease:${lease}`])], payload))
       this.input.log(`Started ${kinds.join(', ')} for ${url}`)
-      if (report) this.say(`Claude ${kinds.at(-1)} started`, url)
+      const tell = chosen.some((i) => verdict.get(i.id)?.level === 'act_and_report' && kindNotifies(i.kind, 'started', this.c))
+      if (tell) this.say(`Claude ${kinds.at(-1)} started`, url)
       running += 1
       if (repo) startedRepos.add(repo)
     }

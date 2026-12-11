@@ -3,8 +3,9 @@
 // To-Do items, pipelines, discussions and deployments into neutral signals.
 import { exec, Failure, parseJsonStream, serve, utc } from '../shared/io.ts'
 
+interface Scans { review: boolean; rebase: boolean; fix_ci: boolean; comments: boolean; delivery: boolean; open?: boolean }
+
 interface Options {
-  wants: { review: boolean; rebase: boolean; fix_ci: boolean; comments: boolean; delivery: boolean }
   bot_username: string
   bot_summary_marker: string
   settle_min: number
@@ -310,7 +311,22 @@ class Poll {
   }
 }
 
-async function poll(options: Options, since: unknown): Promise<unknown> {
+/** The parts of the poll that report the signal kinds that the engine uses. */
+function scansOf(kinds: string[]): Scans {
+  const has = (...list: string[]) => list.some((k) => kinds.includes(k))
+  return {
+    review: has('review.requested'),
+    rebase: has('change.needs_rebase'),
+    fix_ci: has('ci.failed'),
+    comments: has('review.submitted', 'review.bot_unmatched'),
+    delivery: has('change.merged', 'deploy.succeeded', 'deploy.unavailable'),
+    open: has('change.opened', 'change.closed')
+  }
+}
+
+async function poll(options: Options, since: unknown, kinds: unknown): Promise<unknown> {
+  if (!Array.isArray(kinds)) throw new Failure('invalid', 'the request has no kinds')
+  const scan = scansOf(kinds.map(String))
   const old = since as Cursor | { v: number } | null
   // Version 1 checked one environment name, so its `unavailable` list can hold MRs that did deploy.
   const cursor: Cursor = old?.v === 2 ? (old as Cursor)
@@ -318,19 +334,19 @@ async function poll(options: Options, since: unknown): Promise<unknown> {
     : { v: 2, open: [], ci_seen: [], threads_seen: [], deployed: [], unavailable: [] }
   const p = new Poll(options, cursor)
   p.me = await api('user')
-  if (options.wants.rebase || options.wants.fix_ci || options.wants.comments || options.wants.delivery) {
+  if (scan.open || scan.rebase || scan.fix_ci || scan.comments || scan.delivery) {
     const mrs = await p.assigned()
-    if (options.wants.rebase) await p.rebase(mrs)
-    if (options.wants.fix_ci) await p.pipelines(mrs)
-    if (options.wants.comments) await p.comments(mrs)
+    if (scan.rebase) await p.rebase(mrs)
+    if (scan.fix_ci) await p.pipelines(mrs)
+    if (scan.comments) await p.comments(mrs)
     // Keep only the keys of MRs that are still open, so the cursor does not grow without end.
     const open = cursor.open.map((o) => o.ref)
     cursor.ci_seen = cursor.ci_seen.filter((k) => open.some((r) => k.startsWith(`${r}:`)))
     cursor.threads_seen = cursor.threads_seen.slice(-2000)
   }
-  if (options.wants.review) await p.reviewRequests()
-  if (options.wants.delivery) await p.delivery()
+  if (scan.review) await p.reviewRequests()
+  if (scan.delivery) await p.delivery()
   return { cursor, signals: p.signals }
 }
 
-await serve({ poll: async (request) => poll(request.options as Options, request.since_cursor) })
+await serve({ poll: async (request) => poll(request.options as Options, request.since_cursor, request.kinds) })

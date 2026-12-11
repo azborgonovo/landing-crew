@@ -30,6 +30,8 @@ export interface Run {
   lease: string
   unit: string
   kinds: string[]
+  /** The name of the run, from the labels of its steps. Absent from an engine that names no run. */
+  label?: string
   url: string | null
   handle: string
   /** Whether Orca still has an open terminal for the run. Absent when the plugin could not ask Orca. */
@@ -41,8 +43,10 @@ export interface Run {
   reason: string
   /** What the run asks you, while its status is needs_input. */
   question: string | null
-  /** Where the work stands and what it waits for, when the runtime gave a summary. */
+  /** While the run waits for you: where the work stands. After it finished: what it did. */
   summary?: string | null
+  /** The links that back the summary, from the report of the run. Absent from an engine that keeps no report. */
+  evidence?: { label: string; url: string }[]
   item_url: string | null
 }
 

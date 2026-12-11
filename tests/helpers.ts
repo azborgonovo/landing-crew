@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AutonomyPolicy } from '../src/autonomy/index.ts'
 import { defaults } from '../src/config/index.ts'
-import { envelope, stableId, type Envelope, type Instant, type Signal, type SignalReceived } from '../src/core/index.ts'
+import { envelope, stableId, type Envelope, type Instant, type Signal, type SignalReceived, type Step } from '../src/core/index.ts'
 import type { DeliveryConfig } from '../src/delivery/index.ts'
 import type { DispatchConfig } from '../src/dispatch/index.ts'
 import type { RunPoll, RunSpec, RuntimePort, StraySession, UntrackedSession } from '../src/ports/index.ts'
@@ -20,36 +20,44 @@ export const deliveryConfig = (over: Partial<DeliveryConfig> = {}): DeliveryConf
   enabledKinds: ['review', 'rebase', 'fix-ci', 'address-comments', 'triage', 'verify', 'release', 'announce', 'close', 'open-regression'],
   trackerName: 'jira',
   keyPattern: defaults.tracker.keyPattern,
-  verifyAfterMin: 60,
+  prodEnvironments: defaults.codeHost.prodEnvironments,
+  provides: { verify: ['verified'], announce: ['announced'] },
   deployStuckMin: 2880,
   watchWindowMin: 1440,
   flags: false,
+  ownSteps: [],
+  signalKinds: [],
   ...over
 })
 
+/** The steps with each field of the patch set, one level deep in `autonomy` and `show`. */
+export const stepsWith = (patch: Record<string, Partial<Step>>, base: Record<string, Step> = defaults.steps): Record<string, Step> =>
+  Object.fromEntries([...new Set([...Object.keys(base), ...Object.keys(patch)])].map((id) => {
+    const b = base[id], p = patch[id]
+    if (!p) return [id, b!]
+    return [id, { ...b, ...p, autonomy: { ...b?.autonomy, ...p.autonomy }, show: { ...b?.show, ...p.show } } as Step]
+  }))
+
+/** The default steps, with the steps of the lifecycle on. */
+export const lateStepsOn = stepsWith({ release: { enabled: true }, announce: { enabled: true }, close: { enabled: true }, 'open-regression': { enabled: true } })
+
 export const policy = (over: Partial<AutonomyPolicy> = {}): AutonomyPolicy => ({
-  classes: defaults.autonomy.classes,
-  startLevels: defaults.autonomy.startLevels,
+  steps: stepsWith({ merge: { description: 'A class 5 kind.', autonomy: { class: 5 } } }),
   promoteAfter: 3,
   precedentDays: 90,
   decisionExpiryMin: 60,
   actionRules: defaults.autonomy.actionRules,
-  skills: defaults.skills,
   guardTtlSec: 900,
   guardScope: ['/work/automations'],
   ...over
 })
 
 export const dispatchConfig = (over: Partial<DispatchConfig> = {}): DispatchConfig => ({
-  skills: { ...defaults.skills, verify: '/verify {url}' },
-  bareCommandKinds: ['review'],
-  unchainableKinds: [],
+  steps: stepsWith({ verify: { run: '/verify {url}' }, 'address-comments': { autonomy: { dailyLimit: 3 } } }),
   maxRunning: 3,
   closeAfterIdleMin: 30,
-  keepOpenKinds: ['address-comments'],
   releaseLockAfterMin: 1440,
   jobTimeoutMin: 90,
-  dailyLimits: { 'fix-ci': 2, 'address-comments': 3 },
   blockedNotifyMin: 30,
   workdir: '/work/automations',
   runtimeName: 'fake',
@@ -86,7 +94,7 @@ export function runStarted(lease: string, unit: string, kinds: string[], signals
 } = {}): Envelope {
   return envelope('run.started', options.at ?? at(0), options.refs ?? [`lease:${lease}`], {
     lease, unit, kinds, intents: [], signals, repo: options.repo ?? null, url: options.url ?? null, reason: '', spec: '',
-    skills: Object.fromEntries(kinds.map((k) => [k, defaults.skills[k] ?? ''])), handle: options.handle ?? `h-${lease}`,
+    skills: Object.fromEntries(kinds.map((k) => [k, defaults.steps[k]?.run ?? ''])), handle: options.handle ?? `h-${lease}`,
     runtime: 'fake', report: true
   }, stableId('run', lease))
 }

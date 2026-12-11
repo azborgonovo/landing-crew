@@ -1,15 +1,13 @@
 // Blast classes, the trust ledger and precedent: what decides how far the tool may act alone.
-import { ms, minutes, type Envelope, type Instant, type Intent, type RunFinished, type RunStarted, type VerdictLevel, type ActionRule } from '../core/index.ts'
+import { ms, minutes, type Envelope, type Instant, type Intent, type RunFinished, type RunStarted, type VerdictLevel, type ActionRule, type Step } from '../core/index.ts'
 
 export interface AutonomyPolicy {
-  classes: Record<string, number>
-  startLevels: Record<string, string>
+  /** Each step gives the class and start level of its kind, and its run is the third part of a trust key. */
+  steps: Record<string, Step>
   promoteAfter: number
   precedentDays: number
   decisionExpiryMin: number
   actionRules: ActionRule[]
-  /** The skill command of each kind, the third part of a trust key. */
-  skills: Record<string, string>
   guardTtlSec: number
   /** The workspace folders whose agents the Guard covers. */
   guardScope: string[]
@@ -27,16 +25,20 @@ const lower = (a: VerdictLevel, b: VerdictLevel): VerdictLevel => (LEVELS.indexO
 const up = (l: VerdictLevel, cap: VerdictLevel): VerdictLevel => lower(LEVELS[Math.min(LEVELS.indexOf(l) + 1, 2)]!, cap)
 const down = (l: VerdictLevel): VerdictLevel => LEVELS[Math.max(LEVELS.indexOf(l) - 1, 0)]!
 
-/** The class of an intent. A rebase of a branch that other people push to rewrites shared history. */
+/** The class of an intent: the class of `autonomy.raise` when it holds, else the class of its step. */
 export function classOf(intent: Intent, policy: AutonomyPolicy): number | undefined {
-  if (intent.kind === 'rebase' && intent.facts?.shared_branch) return 4
-  return policy.classes[intent.kind]
+  const autonomy = policy.steps[intent.kind]?.autonomy
+  if (intent.facts?.raised && autonomy?.raise) return autonomy.raise.class
+  return autonomy?.class
 }
 
 export const trustKey = (kind: string, repo: string | null, skill: string): string => `${kind}|${repo ?? '-'}|${skill}`
 
+/** The skill of a kind in a trust key: the run of its step. */
+export const skillOf = (kind: string, policy: AutonomyPolicy): string => policy.steps[kind]?.run ?? ''
+
 export function startLevel(kind: string, cls: number, policy: AutonomyPolicy): VerdictLevel {
-  const configured = policy.startLevels[kind]
+  const configured = policy.steps[kind]?.autonomy?.start
   const level = LEVELS.includes(configured as VerdictLevel) ? (configured as VerdictLevel) : 'propose'
   return lower(level, capFor(cls))
 }
@@ -60,7 +62,7 @@ export function trustLedger(events: Envelope[], policy: AutonomyPolicy): Map<str
     const run = started.get(p.lease)
     if (!run) continue
     for (const kind of run.kinds) {
-      const cls = policy.classes[kind]
+      const cls = policy.steps[kind]?.autonomy?.class
       if (cls === undefined) continue
       const key = trustKey(kind, run.repo, run.skills[kind] ?? '')
       const entry = ledger.get(key) ?? { level: startLevel(kind, cls, policy), streak: 0 }

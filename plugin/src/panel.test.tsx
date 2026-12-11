@@ -52,6 +52,14 @@ test('finished agents show under a Finished heading, hidden until you expand the
   await view.unmount()
 })
 
+test('a run shows its label in place of its kinds', async () => {
+  const labelled = { ...status.runs[0], label: 'Staging smoke test' }
+  const view = await mount(panel, { host: mockHost({ requests: { 'inbox.status': () => ({ ...status, runs: [labelled] }) } }) })
+  assert.ok(view.find({ label: 'app!4 · Staging smoke test' }))
+  assert.equal(view.find({ label: 'app!4 · rebase' }), null)
+  await view.unmount()
+})
+
 test('with no finished agent, the Finished section is hidden', async () => {
   const view = await mount(panel, { host: host() })
   assert.equal(view.find({ text: /^Completed \(/ }), null)
@@ -243,6 +251,30 @@ test('an agent with a summary shows only the summary', async () => {
   assert.ok(view.find({ text: 'Approve the push of the fix' }))
   assert.equal(view.find({ type: 'Text', text: 'Push the fix to the MR branch?' }), null)
   assert.equal(view.find({ type: 'Collapsible' }), null)
+  await view.unmount()
+})
+
+const pipeline = 'https://gitlab.example/g/app/-/pipelines/9'
+const reported = {
+  ...status,
+  runs: status.runs.map((r) => (r.lease === 'l3' ? { ...r, summary: 'The triage found no owner for PROJ-7.', evidence: [{ label: 'Pipeline 9', url: pipeline }, { label: 'Log', url: item }] } : r))
+}
+
+test('a run with a report shows its summary and its evidence links', async () => {
+  const h = mockHost({ requests: { 'inbox.status': () => reported } })
+  const view = await mount(panel, { host: h })
+  assert.ok(view.find({ type: 'Text', text: 'The triage found no owner for PROJ-7.' }))
+  assert.ok(view.find({ type: 'Link', text: 'Pipeline 9' }))
+  assert.ok(view.find({ type: 'Link', text: 'Log' }))
+  await view.press({ testId: 'evidence-l3-0' })
+  assert.deepEqual(h.callsOf('shell.openExternal'), [{ url: pipeline }])
+  assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('a run with no evidence shows no evidence links', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.equal(view.find({ type: 'Link' }), null)
   await view.unmount()
 })
 

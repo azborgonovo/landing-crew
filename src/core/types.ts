@@ -48,11 +48,94 @@ export interface Intent {
   caused_by: string | null
   /** Why the intent exists, for people: `pipeline 9 failed: lint`. */
   reason: string
-  /** Facts that change the class of the intent, such as `shared_branch`. */
+  /** Facts that change the class of the intent: `raised` when the `autonomy.raise` of its step holds. */
   facts?: Record<string, boolean>
+  /** The value of each path in the `run` of the step, such as `signal.data.env`. Dispatch fills the prompt with them. */
+  vars?: Record<string, string>
+  /** The name of the intent for people: the `show.label` of its step, filled. */
+  label?: string
+  /** The words of the decision card of the intent: the `show.card` of its step, filled. */
+  card?: { question?: string; cost?: string }
 }
 
 export type VerdictLevel = 'act' | 'act_and_report' | 'propose' | 'wait'
+
+/** A trigger on a signal. Its modifiers are a closed list. */
+export interface SignalTrigger {
+  signal: string | string[]
+  /** Only the latest signal of the kind on the target counts. */
+  latest?: boolean
+  /** A signal older than the last run on the target does not count. */
+  freshSinceRun?: boolean
+  /** A planned intent of one of these steps replaces this step on the same target. */
+  supersededBy?: string[]
+  /**
+   * The conditions on the signal hold on the latest pending signal: all pending signals fold into one
+   * intent. Else the step skips them all.
+   */
+  latestDecides?: boolean
+}
+
+/** A trigger that fires once each time a unit enters a state, after `for` minutes. */
+export interface StateTrigger {
+  state: string
+  for?: number
+}
+
+/** Conditions by path, such as `signal.data.env`. All of them must hold. */
+export type Where = Record<string, unknown>
+
+export type StepMoment = 'planned' | 'started' | 'needs_input' | 'finished' | 'failed'
+
+/** One capability: it connects a signal or a unit state to an agent session. */
+export interface Step {
+  description: string
+  /** True when it is not set. */
+  enabled?: boolean
+  on?: SignalTrigger | StateTrigger
+  where?: Where
+  target?: 'change' | 'item' | 'unit'
+  /** The prompt that starts the session. A step with no run starts nothing. */
+  run?: string
+  /** `bare`: the prompt is only a slash command, so the session runs alone. */
+  session?: 'chain' | 'alone' | 'bare'
+  /** Sorts the steps that share one chained session. */
+  order?: number
+  autonomy?: {
+    class?: number
+    start?: 'act' | 'act_and_report' | 'propose'
+    raise?: { class: number; where: Where }
+    /** The most sessions for one target in one UTC day. */
+    dailyLimit?: number
+  }
+  show?: {
+    label?: string
+    text?: string
+    notify?: StepMoment[]
+    /** A finished run waits for you to mark it complete. */
+    keepOpen?: boolean
+    card?: { question?: string; cost?: string }
+  }
+  /** The evidence that a successful run gives to the state machine, such as `verified`. */
+  provides?: string[]
+}
+
+/** A program that reports signals, with the poll contract of an input port. */
+export interface Source {
+  /** The path of the program. An empty path turns the source off. */
+  program: string
+  /** The options that the engine sends on each poll. */
+  options?: Record<string, unknown>
+  /** The path of the `source.json` file that declares the signals of the source. */
+  manifest?: string
+  /** True when it is not set. */
+  enabled?: boolean
+}
+
+/** The signal kinds of a source, with the title and the JSON type of each data field. */
+export interface SourceManifest {
+  signals: Record<string, { data?: Record<string, { title: string; type: string }> }>
+}
 
 export interface Verdict {
   intent_id: string
@@ -79,7 +162,8 @@ export interface DecisionCard {
 
 export interface UnitView {
   id: string
-  role: 'author' | 'reviewer' | 'item'
+  /** A unit with the role `signal` has no lifecycle: its state and goal are `NONE`. */
+  role: 'author' | 'reviewer' | 'item' | 'signal'
   title: string
   state: string
   goal: string
@@ -88,6 +172,8 @@ export interface UnitView {
   /** The URL of the work item, when the unit has one. */
   item_url: string | null
   next_intent: string | null
+  /** The name of the next step: the `show.label` of its intent, or its kind. Null when no intent is next. */
+  label: string | null
   stuck_since: Instant | null
   /** Your own work on the branch holds the next run back. */
   blocked: { reason: string; since: Instant } | null
@@ -99,6 +185,8 @@ export interface RunView {
   lease: string
   unit: string
   kinds: string[]
+  /** The name of the run: the label of each intent, or its kind, joined with ` + `. */
+  label: string
   url: string | null
   reason: string
   spec: string
@@ -111,8 +199,10 @@ export interface RunView {
   outcome: string | null
   /** What the run asks you, while its status is needs_input. */
   question: string | null
-  /** Where the work stands and what it waits for, while its status is needs_input and the runtime gave one. */
+  /** While the run waits for you: where the work stands. After it finished: what it did. Null when the runtime gave none. */
   summary: string | null
+  /** The links that back the summary, from the report of the run. */
+  evidence: EvidenceLink[]
 }
 
 /** An adapter that fails answers `{error: {kind, detail}}` and exits with a non-zero code. */
@@ -141,6 +231,25 @@ export interface RunStarted {
   skills: Record<string, string>
   handle: string
   runtime: string
+  /** The name of the run. An older run has none, and its kinds name it. */
+  label?: string
+}
+
+/** A link that backs what a run reports. */
+export interface EvidenceLink {
+  label: string
+  url: string
+}
+
+/** What the agent of a run reports in the file that the spec of the run names. */
+export interface RunReport {
+  status: 'succeeded' | 'failed' | 'needs_input'
+  summary: string
+  /** What the run asks you. A report with the status needs_input must have it. */
+  question?: string
+  evidence?: EvidenceLink[]
+  /** Named facts for the state machine, such as `traffic: none` from a verify run. */
+  facts?: Record<string, string>
 }
 
 export interface RunFinished {
@@ -149,6 +258,8 @@ export interface RunFinished {
   evidence: string
   /** True when the run is of a kind that waits for you to review it and mark it complete. */
   review?: boolean
+  /** The report of the run, when its agent wrote a valid one. */
+  report?: RunReport
 }
 
 export interface RunNeedsInput {
@@ -158,6 +269,8 @@ export interface RunNeedsInput {
   question_id: string
   text: string
   summary?: string
+  /** The report of the run, when its agent wrote a valid one. */
+  report?: RunReport
 }
 
 export interface DecisionAnswered {

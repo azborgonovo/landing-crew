@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { buildSnapshot, judge, openCards, trustKey, trustLedger } from '../src/autonomy/index.ts'
-import { checkCard, envelope, stableId, type Envelope, type Intent } from '../src/core/index.ts'
+import { checkCard, envelope, stableId, type DecisionCard, type Envelope, type Intent } from '../src/core/index.ts'
 import { matchSnapshot } from '../plugin/src/match.ts'
-import { at, policy, runFinished, runStarted } from './helpers.ts'
+import { at, policy, runFinished, runStarted, stepsWith } from './helpers.ts'
 
 const intent = (kind: string, over: Partial<Intent> = {}): Intent => ({
   id: stableId('intent', kind, over.repo ?? 'repo', ...(over.signals ?? ['s1'])), kind, unit: 'change:gitlab.example/g/app#1',
@@ -21,7 +21,7 @@ function outcomes(kind: string, repo: string, list: ('succeeded' | 'failed')[]):
 
 describe('Autonomy unit tests', () => {
   test('class_5_to_7_always_propose', () => {
-    const p = policy({ startLevels: { merge: 'act', release: 'act', announce: 'act' } })
+    const p = policy({ steps: stepsWith({ merge: { autonomy: { start: 'act' } }, release: { autonomy: { start: 'act' } }, announce: { autonomy: { start: 'act' } } }, policy().steps) })
     const events = outcomes('merge', 'gitlab.example/g/app', ['succeeded', 'succeeded', 'succeeded', 'succeeded'])
     for (const kind of ['merge', 'release', 'announce']) {
       assert.equal(judge([intent(kind)], events, at(10), p).verdicts[0]!.level, 'propose', kind)
@@ -29,21 +29,21 @@ describe('Autonomy unit tests', () => {
   })
 
   test('promotion_after_clean_outcomes', () => {
-    const p = policy({ startLevels: { 'address-comments': 'propose' } })
+    const p = policy({ steps: stepsWith({ 'address-comments': { autonomy: { start: 'propose' } } }) })
     const ledger = trustLedger(outcomes('address-comments', 'repo-a', ['succeeded', 'succeeded', 'succeeded']), p)
-    assert.equal(ledger.get(trustKey('address-comments', 'repo-a', p.skills['address-comments']!)), 'act_and_report')
-    assert.equal(ledger.get(trustKey('address-comments', 'repo-b', p.skills['address-comments']!)), undefined)
+    assert.equal(ledger.get(trustKey('address-comments', 'repo-a', p.steps['address-comments']!.run!)), 'act_and_report')
+    assert.equal(ledger.get(trustKey('address-comments', 'repo-b', p.steps['address-comments']!.run!)), undefined)
   })
 
   test('demotion_after_one_bad_outcome', () => {
     const p = policy()
     const ledger = trustLedger([...outcomes('address-comments', 'r', ['failed']), ...outcomes('fix-ci', 'r', ['failed'])], p)
-    assert.equal(ledger.get(trustKey('address-comments', 'r', p.skills['address-comments']!)), 'propose')
-    assert.equal(ledger.get(trustKey('fix-ci', 'r', p.skills['fix-ci']!)), 'act_and_report')
+    assert.equal(ledger.get(trustKey('address-comments', 'r', p.steps['address-comments']!.run!)), 'propose')
+    assert.equal(ledger.get(trustKey('fix-ci', 'r', p.steps['fix-ci']!.run!)), 'act_and_report')
   })
 
   test('precedent_expires_after_90_days', () => {
-    const p = policy({ startLevels: {} })
+    const p = policy({ steps: Object.fromEntries(Object.entries(policy().steps).map(([id, s]) => [id, { ...s, autonomy: { ...s.autonomy, start: undefined } }])) })
     const first = judge([intent('triage')], [], at(0), p)
     const card = first.events.find((e) => e.type === 'decision.opened')!
     const id = (card.payload as { card: { id: string } }).card.id
@@ -123,6 +123,16 @@ describe('Autonomy contract tests', () => {
 })
 
 describe('Autonomy boundary tests', () => {
+  test('a card takes its question and its cost from the intent, and else from the kind and the class', () => {
+    const cardOf = (i: Intent) => (judge([i], [], at(0), policy()).events.find((e) => e.type === 'decision.opened')!.payload as { card: DecisionCard }).card
+    const worded = cardOf(intent('merge', { card: { question: 'Merge app!1 now?', cost: 'a merge of an MR that is not ready' } }))
+    assert.deepEqual([worded.question, worded.cost_if_wrong], ['Merge app!1 now?', 'a merge of an MR that is not ready'])
+    assert.deepEqual(checkCard(worded), [])
+    const plain = cardOf(intent('merge'))
+    assert.deepEqual([plain.question, plain.cost_if_wrong], ['Run merge on https://gitlab.example/g/app/-/merge_requests/1? test', cardOf(intent('merge', { card: {} })).cost_if_wrong])
+    assert.notEqual(plain.cost_if_wrong, '')
+  })
+
   test('unknown_intent_kind_waits', () => {
     const out = judge([intent('teleport')], [], at(0), policy())
     assert.equal(out.verdicts[0]!.level, 'wait')
@@ -150,14 +160,27 @@ describe('Autonomy behavior tests', () => {
     assert.ok(judge([], first.events, at(1), policy()).events.some((e) => e.type === 'decision.withdrawn'))
   })
 
+  test('a step of your own gets its class and start level from its autonomy field', () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url}', autonomy: { class: 2, start: 'act' } } })
+    assert.equal(judge([intent('my-step')], [], at(0), policy({ steps })).verdicts[0]!.level, 'act_and_report')
+    const raised = stepsWith({ 'my-step': { autonomy: { class: 5 } } }, steps)
+    assert.equal(judge([intent('my-step')], [], at(0), policy({ steps: raised })).verdicts[0]!.level, 'propose')
+  })
+
+  test('a raised intent gets the class of the raise of its step', () => {
+    const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url}', autonomy: { class: 2, start: 'act', raise: { class: 5, where: {} } } } })
+    assert.equal(judge([intent('my-step')], [], at(0), policy({ steps })).verdicts[0]!.level, 'act_and_report')
+    assert.equal(judge([intent('my-step', { facts: { raised: true } })], [], at(0), policy({ steps })).verdicts[0]!.level, 'propose')
+  })
+
   test('force_push_needs_decision', () => {
-    const out = judge([intent('rebase', { facts: { shared_branch: true } })], [], at(0), policy())
+    const out = judge([intent('rebase', { facts: { raised: true } })], [], at(0), policy())
     assert.equal(out.verdicts[0]!.level, 'propose')
     assert.equal(openCards(out.events).length, 1)
   })
 
   test('trust_earned_on_comments', () => {
-    const p = policy({ startLevels: { 'address-comments': 'propose' } })
+    const p = policy({ steps: stepsWith({ 'address-comments': { autonomy: { start: 'propose' } } }) })
     const events = outcomes('address-comments', 'gitlab.example/g/app', ['succeeded', 'succeeded', 'succeeded'])
     assert.equal(judge([intent('address-comments')], events, at(10), p).verdicts[0]!.level, 'act_and_report')
     assert.equal(judge([intent('address-comments', { repo: 'gitlab.example/g/other' })], events, at(10), p).verdicts[0]!.level, 'propose')

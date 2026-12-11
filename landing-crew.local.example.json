@@ -10,7 +10,7 @@
     "triageQuery": "project = PROJ AND assignee = currentUser() AND statusCategory != Done"
   },
   "automationsWorktree": "~/code/my-group.automations",
-  "skills": {
-    "verify": ""
+  "steps": {
+    "verify": { "run": "" }
   }
 }

@@ -1,7 +1,7 @@
 // The engine side of every port: the interfaces that modules use, and the client that runs an
 // adapter program with one JSON request on stdin and one JSON answer on stdout.
 import { spawn } from 'node:child_process'
-import { AdapterError, type AdapterErrorKind, type Signal } from '../core/index.ts'
+import { AdapterError, type AdapterErrorKind, type RunReport, type Signal } from '../core/index.ts'
 
 export interface PollAnswer {
   cursor: unknown
@@ -18,6 +18,8 @@ export interface RunSpec {
   spec: string
   workdir: string
   title: string
+  /** The file where the spec asks the agent to write its report. */
+  report_path?: string
 }
 
 /** `lost`: the run stopped, but the runtime lost its window, so nobody can answer it. */
@@ -30,6 +32,8 @@ export interface RunPoll {
   /** What the run waits on. Its id is stable while the same question waits. You answer it in the session. */
   /** `summary`, when the runtime gives one, says in two short sentences where the work stands and what the run waits for. */
   question?: { id: string; text: string; summary?: string }
+  /** The report that the agent wrote, when the runtime read a valid one. */
+  report?: RunReport
 }
 
 /** An agent session in the work folder that no open run owns. */
@@ -112,8 +116,9 @@ export function callAdapter(program: string, request: unknown, options: CallOpti
   })
 }
 
-export function inputPort(name: string, program: string, options: Record<string, unknown>, call: CallOptions): InputPort {
-  return { name, poll: (since_cursor) => callAdapter(program, { op: 'poll', since_cursor, options }, call) }
+/** `kinds` are the signal kinds that the engine uses, so a source can skip the work for the others. */
+export function inputPort(name: string, program: string, options: Record<string, unknown>, call: CallOptions, kinds: string[] = []): InputPort {
+  return { name, poll: (since_cursor) => callAdapter(program, { op: 'poll', since_cursor, kinds, options }, call) }
 }
 
 export function runtimePort(program: string, options: Record<string, unknown>, call: CallOptions): RuntimePort {

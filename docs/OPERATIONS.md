@@ -13,13 +13,14 @@ This document explains how to run landing-crew, answer the agents, and fix probl
 | `landing-crew answer <card> run\|skip` | Starts or skips a step that waits. The first characters of the card id are enough. |
 | `landing-crew allow <guard-call>` | Allows one tool call that the guard stopped, for 24 hours. Type it in the session of the agent. [Answer the agents](#answer-the-agents) tells how. |
 | `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. The name that `status` prints, such as `app!12` or `PROJ-7`, is enough. |
-| `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. Use it after a verify run failed, or after you stopped one. |
+| `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. A step of your own with a trigger on `DEPLOYED` plans again too. Use it after a verify run failed, or after you stopped one. |
 | `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
 | `landing-crew complete <session>` | Marks a session that waits for your review complete. It moves to "Completed", and closes after `closeAfterIdleMin`. |
 | `landing-crew close-finished` | Closes the finished sessions now. It waits for a running tick. |
 | `landing-crew tail <session> [lines]` | Prints the end of the transcript of one session. |
 | `landing-crew api <call> [json]` | Calls the Engine API, and prints its JSON answer. The panel uses this command. |
-| `landing-crew install` | Loads the clock job. `--check` finds problems and changes nothing. `--print` prints the job. |
+| `landing-crew config --print` | Prints the effective configuration as JSON: the defaults and your own values. Copy a default step from it as the start of your own. |
+| `landing-crew install` | Loads the clock job. `--check` finds problems and changes nothing. An old configuration key is one of these problems. `--print` prints the job. |
 | `landing-crew repair-runtime` | Starts sessions again after you fix the runtime adapter. |
 
 ## Install the clock job
@@ -64,7 +65,8 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 
 "Dispatched agents" shows a row for each open session that did not finish, and for each run that waits for your review. The rows come in the order of the badges below. A row has these parts:
 
-- A badge: "Needs you", "Failed", "State unknown", "Review", "Long run" (more than 90 minutes), or "Working". "Review" marks a finished run of a kind in `keepOpenKinds`, such as address-comments. It shows the time since the run finished, and it sends no "needs you" notification.
+- The title: the merge request or work item, and the name of the run. The name is the `show.label` of each step of the run, or the step id.
+- A badge: "Needs you", "Failed", "State unknown", "Review", "Long run" (more than 90 minutes), or "Working". "Review" marks a finished run of a step with `show.keepOpen`, such as address-comments. It shows the time since the run finished, and it sends no "needs you" notification.
 - What the agent asks, if it needs you: two short sentences without links. The first says where the work stands, and the second says what the session waits for. If landing-crew has no summary, the row shows the first sentence of the question. You read the full question and answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.

@@ -1,86 +1,99 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
-import { checkIntent, checkUnitView, envelope, type Envelope } from '../src/core/index.ts'
-import { buildModel, plan, projectUnits, unitState } from '../src/delivery/index.ts'
-import { at, change, deliveryConfig, recv, runFinished, runStarted } from './helpers.ts'
+import { checkIntent, checkUnitView, envelope, type Envelope, type Instant } from '../src/core/index.ts'
+import { buildModel, isUsed, projectUnits, unitState, type DeliveryConfig } from '../src/delivery/index.ts'
+import { plan as planSteps } from '../src/steps/index.ts'
+import { at, change, deliveryConfig, recv, runFinished, runStarted, lateStepsOn, stepsWith } from './helpers.ts'
+import { deployed, merged, scenarios, type ScenarioName } from './scenarios.ts'
 
 const cfg = deliveryConfig()
+const alertCfg = deliveryConfig({ signalKinds: ['alert.fired'] })
+const steps = lateStepsOn
+const configOf = (name: ScenarioName): DeliveryConfig => deliveryConfig((scenarios[name] as { config?: Partial<DeliveryConfig> }).config)
+const plan = (events: Envelope[], now: Instant, config = cfg) => planSteps(events, now, { delivery: config, steps })
+const views = (events: Envelope[], now: Instant, config = cfg) => projectUnits(buildModel(events, config), now, config, plan(events, now, config))
+/** The plan of a scenario at its time. */
+const planOf = (name: ScenarioName) => plan(scenarios[name].events, scenarios[name].now, configOf(name))
 const stateOf = (events: Envelope[], unit: string, now = at(10_000), config = cfg) =>
   unitState(buildModel(events, config).units.get(unit)!, now, config)
-
-const merged = (c: ReturnType<typeof change>, min = 1) =>
-  recv('change.merged', { change: c, sha: `sha${c.ref.slice(-1)}`, merged_at: at(min) }, { received: at(min) })
-const deployed = (c: ReturnType<typeof change>, min = 2) =>
-  recv('deploy.succeeded', { change: c, env: 'production', sha: 'd1' }, { received: at(min), at: at(min), refs: [c.ref, 'deploy:production@d1'] })
+const kinds = (out: { intents: { kind: string }[] }) => out.intents.map((i) => i.kind)
 
 describe('Delivery unit tests', () => {
   test('merged_requires_all_mrs', () => {
-    const a = change({ n: 1, branch: 'PROJ-1-a' })
-    const b = change({ n: 2, branch: 'PROJ-1-b' })
-    const events = [recv('change.opened', { change: a }), recv('change.opened', { change: b }), merged(a)]
-    assert.equal(stateOf(events, 'item:jira/PROJ-1').state, 'IN_REVIEW')
+    assert.equal(stateOf(scenarios['an item with one of two MRs merged'].events, 'item:jira/PROJ-1').state, 'IN_REVIEW')
   })
 
   test('deployed_requires_every_service', () => {
-    const a = change({ n: 1, branch: 'PROJ-2-a' })
-    const b = change({ n: 1, repo: 'gitlab.example/my-group/api', branch: 'PROJ-2-b' })
-    const events = [merged(a), merged(b), deployed(a)]
-    assert.equal(stateOf(events, 'item:jira/PROJ-2').state, 'MERGED')
-    assert.equal(stateOf([...events, deployed(b, 3)], 'item:jira/PROJ-2').state, 'DEPLOYED')
+    assert.equal(stateOf(scenarios['an item with one of two services deployed'].events, 'item:jira/PROJ-2').state, 'MERGED')
+    assert.equal(stateOf(scenarios['an item with every service deployed'].events, 'item:jira/PROJ-2').state, 'DEPLOYED')
   })
 
   test('verifying_without_traffic', () => {
-    const c = change()
-    const events = [merged(c), deployed(c), runStarted('l1', c.ref, ['verify'], [], { at: at(70) }),
-      runFinished('l1', 'succeeded', 'traffic: none', at(80))]
-    assert.equal(stateOf(events, c.ref).state, 'VERIFYING')
-    const units = projectUnits(events, at(100), cfg)
-    assert.equal(units[0]!.next_intent, 'wait')
+    const { events, now } = scenarios['a verify run that found no traffic']
+    assert.equal(stateOf(events, change().ref).state, 'VERIFYING')
+    assert.equal(views(events, now)[0]!.next_intent, 'wait')
+  })
+
+  const verifyReported = (summary: string, facts?: Record<string, string>) => [
+    merged(change()), deployed(change()), runStarted('l1', change().ref, ['verify'], [], { at: at(70) }),
+    envelope('run.finished', at(80), ['lease:l1'], { lease: 'l1', outcome: 'succeeded', evidence: summary, report: { status: 'succeeded', summary, ...(facts ? { facts } : {}) } })
+  ]
+
+  test('a verify run whose report has the fact traffic none keeps the unit at VERIFYING', () => {
+    const st = stateOf(verifyReported('Production had no requests on the change.', { traffic: 'none' }), change().ref)
+    assert.deepEqual([st.state, st.mark], ['VERIFYING', 'no traffic yet'])
+  })
+
+  test('a verify run whose report has another traffic fact passes VERIFYING, whatever the words of its summary', () => {
+    assert.notEqual(stateOf(verifyReported('No traffic errors.', { traffic: 'some' }), change().ref).state, 'VERIFYING')
+  })
+
+  test('a verify run whose report has no traffic fact keeps the unit at VERIFYING if its summary says no traffic', () => {
+    const st = stateOf(verifyReported('Production saw no traffic on the change.'), change().ref)
+    assert.deepEqual([st.state, st.mark], ['VERIFYING', 'no traffic yet'])
+    const report = { status: 'succeeded', summary: 'Production saw no traffic on the change.' }
+    const noEvidence = [...verifyReported('').slice(0, 3), envelope('run.finished', at(80), ['lease:l1'], { lease: 'l1', outcome: 'succeeded', evidence: '', report })]
+    assert.equal(stateOf(noEvidence, change().ref).state, 'VERIFYING')
+    assert.notEqual(stateOf(verifyReported('Checked 3 criteria.'), change().ref).state, 'VERIFYING')
+  })
+
+  test('a verify run with no report keeps the unit at VERIFYING if its evidence says no traffic', () => {
+    const events = [
+      merged(change()), deployed(change()), runStarted('l1', change().ref, ['verify'], [], { at: at(70) }),
+      runFinished('l1', 'succeeded', 'traffic: none', at(80))
+    ]
+    assert.equal(stateOf(events, change().ref).state, 'VERIFYING')
   })
 
   test('release_tracked_apart_from_deploy', () => {
-    const c = change({ branch: 'PROJ-3' })
-    const flags = deliveryConfig({ flags: true })
-    const events = [merged(c), deployed(c), runStarted('l1', 'item:jira/PROJ-3', ['verify'], [], { at: at(70) }),
-      runFinished('l1', 'succeeded', 'all criteria hold', at(80)),
-      recv('flag.changed', { state: 'off' }, { refs: ['item:jira/PROJ-3'], received: at(81) })]
-    assert.equal(stateOf(events, 'item:jira/PROJ-3', at(100), flags).state, 'VERIFIED')
-    assert.deepEqual(plan(events, at(100), flags).intents.map((i) => i.kind), ['release'])
+    const name = 'a verified unit with its feature flag off'
+    assert.equal(stateOf(scenarios[name].events, 'item:jira/PROJ-3', scenarios[name].now, configOf(name)).state, 'VERIFIED')
+    assert.deepEqual(kinds(planOf(name)), ['release'])
   })
 
   test('regressed_after_close', () => {
-    const c = change({ branch: 'PROJ-4' })
-    const closed = [merged(c), deployed(c), runStarted('l1', 'item:jira/PROJ-4', ['verify'], [], { at: at(70) }),
-      runFinished('l1', 'succeeded', 'ok', at(80)), recv('announce.posted', {}, { refs: ['item:jira/PROJ-4'], received: at(81) })]
-    assert.equal(stateOf(closed, 'item:jira/PROJ-4', at(80 + 1440 + 1)).state, 'CLOSED')
-    const events = [...closed, recv('regression.detected', { fingerprint: 'e1' }, { refs: ['item:jira/PROJ-4'], received: at(3000) })]
-    const st = stateOf(events, 'item:jira/PROJ-4', at(3001))
+    const closed = scenarios['a closed unit']
+    assert.equal(stateOf(closed.events, 'item:jira/PROJ-4', closed.now).state, 'CLOSED')
+    const { events, now } = scenarios['a regression after close']
+    const st = stateOf(events, 'item:jira/PROJ-4', now)
     assert.equal(st.state, 'REGRESSED')
     assert.equal(st.mark, 'regressed after close')
-    assert.deepEqual(plan(events, at(3001), cfg).intents.map((i) => i.kind), ['open-regression'])
+    assert.deepEqual(kinds(planOf('a regression after close')), ['open-regression'])
   })
 
   test('revert_after_deployed', () => {
-    const c = change()
-    const events = [merged(c), deployed(c), recv('change.reverted', { change: c }, { received: at(5) })]
-    assert.notEqual(stateOf(events, c.ref).state, 'DEPLOYED')
+    assert.notEqual(stateOf(scenarios['a revert after the deploy'].events, change().ref).state, 'DEPLOYED')
   })
 
   test('plan_is_pure', () => {
-    const c = change()
-    const events = [recv('change.opened', { change: c }),
-      recv('ci.failed', { change: c, pipeline: 9, failed_jobs: ['lint'], cause: 'own' }, { received: at(1) })]
-    assert.equal(JSON.stringify(plan(events, at(5), cfg)), JSON.stringify(plan(events, at(5), cfg)))
+    const { events, now } = scenarios['a failed pipeline of your own change']
+    assert.equal(JSON.stringify(plan(events, now)), JSON.stringify(plan(events, now)))
   })
 })
 
 describe('Delivery contract tests', () => {
   test('intent_matches_schema', () => {
-    const c = change()
-    const events = [recv('change.opened', { change: c }),
-      recv('change.needs_rebase', { change: c, sha: 'abc', shared: false }),
-      recv('review.submitted', { change: c, reason: 'review', threads: 2 })]
-    const intents = plan(events, at(5), cfg).intents
+    const intents = planOf('a rebase, a comment and its pipeline').intents
     assert.ok(intents.length > 0)
     for (const intent of intents) {
       assert.deepEqual(checkIntent(intent), [])
@@ -90,14 +103,14 @@ describe('Delivery contract tests', () => {
   })
 
   test('unit_view_matches_schema', () => {
-    const c = change()
-    const views = projectUnits([recv('change.opened', { change: c }), merged(change({ n: 2 }))], at(5), cfg)
-    assert.equal(views.length, 2)
-    for (const v of views) assert.deepEqual(checkUnitView(v), [])
+    const { events, now } = scenarios['an MR in review and a merged MR']
+    const list = views(events, now)
+    assert.equal(list.length, 2)
+    for (const v of list) assert.deepEqual(checkUnitView(v), [])
   })
 
   test('unit_events_use_envelope', () => {
-    const out = plan([recv('change.opened', { change: change() })], at(5), cfg)
+    const out = planOf('an MR with no tracker key')
     const event = out.events.find((e) => e.type.startsWith('unit.'))!
     assert.equal(event.type, 'unit.state_changed')
     assert.deepEqual(Object.keys(event).sort(), ['at', 'id', 'payload', 'refs', 'type'])
@@ -106,16 +119,15 @@ describe('Delivery contract tests', () => {
 
 describe('Delivery boundary tests', () => {
   test('unknown_event_type_ignored', () => {
-    const events = [recv('change.opened', { change: change() })]
-    const before = plan(events, at(5), cfg)
-    const after = plan([...events, { id: '00000000-0000-4000-8000-000000000000', type: 'something.new', at: at(1), refs: [], payload: {} }], at(5), cfg)
+    const { events, now } = scenarios['an MR with no tracker key']
+    const before = plan(events, now)
+    const after = plan([...events, { id: '00000000-0000-4000-8000-000000000000', type: 'something.new', at: at(1), refs: [], payload: {} }], now)
     assert.deepEqual(after, before)
   })
 
   test('mr_without_tracker_key', () => {
-    const c = change({ branch: 'fix-typo', title: 'Fix a typo' })
-    const model = buildModel([recv('change.opened', { change: c })], cfg)
-    assert.deepEqual([...model.units.keys()], [c.ref])
+    const model = buildModel(scenarios['an MR with no tracker key'].events, cfg)
+    assert.deepEqual([...model.units.keys()], [change({ branch: 'fix-typo', title: 'Fix a typo' }).ref])
   })
 })
 
@@ -144,44 +156,40 @@ describe('Delivery behavior tests', () => {
   describe('delivery_watcher', () => {
     const verifyCfg = deliveryConfig({ goal: 'VERIFIED' })
     test('a merged MR that reaches production starts a verify session after the delay', () => {
-      const c = change()
-      const events = [merged(c), deployed(c, 10)]
-      assert.deepEqual(plan(events, at(30), verifyCfg).intents, [])
-      assert.deepEqual(plan(events, at(71), verifyCfg).intents.map((i) => i.kind), ['verify'])
+      const before = scenarios['an MR in production before the verify delay']
+      assert.deepEqual(plan(before.events, before.now, verifyCfg).intents, [])
+      const after = scenarios['an MR in production after the verify delay']
+      assert.deepEqual(kinds(plan(after.events, after.now, verifyCfg)), ['verify'])
     })
 
     test('without a verify skill the MR in production sends one notification and plans nothing', () => {
-      const c = change()
-      const deployCfg = deliveryConfig({ goal: 'DEPLOYED' })
-      const first = plan([merged(c), deployed(c, 10)], at(11), deployCfg)
+      const name = 'an MR in production with no verify step'
+      const { events } = scenarios[name]
+      const first = planOf(name)
       assert.deepEqual(first.intents, [])
       assert.equal(first.events.filter((e) => e.type === 'notice.requested').length, 1)
-      const second = plan([merged(c), deployed(c, 10), ...first.events], at(12), deployCfg)
+      const second = plan([...events, ...first.events], at(12), configOf(name))
       assert.equal(second.events.length, 0)
     })
 
     test('a project with no production deploy is not followed and is not stuck', () => {
-      const c = change()
-      const events = [merged(c), recv('deploy.unavailable', { change: c, env: 'production' })]
-      const out = plan(events, at(5000), verifyCfg)
+      const out = planOf('a project with no production deploy')
       assert.deepEqual(out.intents, [])
       assert.equal(out.events.filter((e) => e.type === 'unit.stuck_digest').length, 0)
     })
 
     test('MRs stuck before production go into one notification per day', () => {
-      const a = change({ n: 1 })
-      const b = change({ n: 2 })
-      const events = [merged(a), merged(b)]
-      const first = plan(events, at(2881), verifyCfg)
+      const name = 'two MRs stuck before production'
+      const first = planOf(name)
       assert.equal(first.events.filter((e) => e.type === 'notice.requested').length, 1)
-      const later = plan([...events, ...first.events], at(2900), verifyCfg)
+      const later = plan([...scenarios[name].events, ...first.events], at(2900), configOf(name))
       assert.equal(later.events.filter((e) => e.type === 'notice.requested').length, 0)
     })
 
     test('a retry plans the verify step again after a failed verify run, once', () => {
       const c = change()
       const signals = (out: { intents: { signals: string[] }[] }) => out.intents[0]!.signals
-      const before = [merged(c), deployed(c, 10)]
+      const before = scenarios['an MR in production after the verify delay'].events
       const first = plan(before, at(71), verifyCfg)
       const failed = [...before, runStarted('l1', c.ref, ['verify'], signals(first), { at: at(72) }), runFinished('l1', 'failed', '', at(80))]
       assert.equal(stateOf(failed, c.ref, at(90), verifyCfg).mark, 'verify failed')
@@ -189,68 +197,182 @@ describe('Delivery behavior tests', () => {
       const retried = [...failed, envelope('unit.retried', at(100), [], { unit: c.ref })]
       assert.deepEqual(stateOf(retried, c.ref, at(101), verifyCfg), { state: 'DEPLOYED', mark: null, since: at(10) })
       const again = plan(retried, at(101), verifyCfg)
-      assert.deepEqual(again.intents.map((i) => i.kind), ['verify'])
+      assert.deepEqual(kinds(again), ['verify'])
       const started = [...retried, runStarted('l2', c.ref, ['verify'], signals(again), { at: at(102) })]
       assert.equal(stateOf(started, c.ref, at(103), verifyCfg).state, 'VERIFYING')
       assert.deepEqual(plan([...started, runFinished('l2', 'failed', '', at(110))], at(111), verifyCfg).intents, [])
     })
 
     test('a retry plans the verify step of a unit that was in production at the first run', () => {
-      const c = change()
-      const events = [merged(c), recv('deploy.succeeded', { change: c, env: 'production', sha: 'd1' }, { baseline: true, at: at(2) }),
-        envelope('unit.retried', at(400), [], { unit: c.ref })]
-      assert.deepEqual(plan(events, at(500), verifyCfg).intents.map((i) => i.kind), ['verify'])
+      assert.deepEqual(kinds(planOf('a retry of a unit that was in production at the first run')), ['verify'])
     })
 
     test('an MR already in production at the first run starts no verify session', () => {
-      const c = change()
-      const events = [merged(c), recv('deploy.succeeded', { change: c, env: 'production', sha: 'd1' }, { baseline: true, at: at(2) })]
-      assert.deepEqual(plan(events, at(500), verifyCfg).intents, [])
+      assert.deepEqual(planOf('an MR in production at the first run').intents, [])
     })
   })
 
   test('a rebase replaces the pipeline fix, and a shared failure is skipped with a notice', () => {
-    const c = change()
-    const rebase = recv('change.needs_rebase', { change: c, sha: 'abc1234', shared: false }, { received: at(1) })
-    const ci = recv('ci.failed', { change: c, pipeline: 9, failed_jobs: ['lint'], cause: 'own' }, { received: at(1) })
-    assert.deepEqual(plan([recv('change.opened', { change: c }), rebase, ci], at(2), cfg).intents.map((i) => i.kind), ['rebase'])
-    const shared = recv('ci.failed', { change: c, pipeline: 10, failed_jobs: ['lint'], cause: 'shared' }, { received: at(3) })
-    const out = plan([recv('change.opened', { change: c }), shared], at(4), cfg)
+    assert.deepEqual(kinds(planOf('a rebase and a failed pipeline at once')), ['rebase'])
+    const out = planOf('a pipeline that the target branch fails too')
     assert.deepEqual(out.intents, [])
     assert.ok(out.events.some((e) => e.type === 'unit.trigger_skipped'))
     assert.ok(out.events.some((e) => e.type === 'notice.requested'))
   })
 
   test('baseline signals start no work', () => {
-    const c = change()
-    const events = [recv('change.opened', { change: c }, { baseline: true }),
-      recv('ci.failed', { change: c, pipeline: 9, failed_jobs: ['lint'], cause: 'own' }, { baseline: true }),
-      recv('review.requested', { change: change({ n: 3, mine: false }) }, { baseline: true })]
-    assert.deepEqual(plan(events, at(5), cfg).intents, [])
+    assert.deepEqual(planOf('baseline signals').intents, [])
   })
 
   test('a started run consumes its signals, and a later failure starts a new fix', () => {
+    assert.deepEqual(planOf('a fix run on a failed pipeline').intents, [])
+    assert.deepEqual(kinds(planOf('a failed pipeline after a fix run')), ['fix-ci'])
+  })
+
+  describe('the evidence that a step provides', () => {
     const c = change()
-    const ci = recv('ci.failed', { change: c, pipeline: 9, failed_jobs: ['lint'], cause: 'own' }, { received: at(1) })
-    const first = plan([recv('change.opened', { change: c }), ci], at(2), cfg).intents[0]!
-    const started = runStarted('l1', first.unit, ['fix-ci'], first.signals, { at: at(3), refs: first.refs })
-    assert.deepEqual(plan([recv('change.opened', { change: c }), ci, started], at(4), cfg).intents, [])
-    const again = recv('ci.failed', { change: c, pipeline: 11, failed_jobs: ['lint'], cause: 'own' }, { received: at(20) })
-    assert.deepEqual(plan([recv('change.opened', { change: c }), ci, started, again], at(21), cfg).intents.map((i) => i.kind), ['fix-ci'])
+    const inProd = [merged(c), deployed(c)]
+    const ran = (kind: string, outcome: 'succeeded' | 'failed') =>
+      [runStarted('l1', c.ref, [kind], [], { at: at(70) }), runFinished('l1', outcome, 'all criteria hold', at(80))]
+    const mine = deliveryConfig({ provides: { 'my-verify': ['verified'], announce: ['announced'] } })
+
+    test('a successful run of a step of your own that provides verified moves the unit to VERIFIED', () => {
+      assert.equal(stateOf([...inProd, runStarted('l1', c.ref, ['my-verify'], [], { at: at(70) })], c.ref, at(75), mine).state, 'VERIFYING')
+      assert.equal(stateOf([...inProd, ...ran('my-verify', 'succeeded')], c.ref, at(90), deliveryConfig({ provides: { 'my-verify': ['verified'] }, flags: true })).state, 'VERIFIED')
+      assert.deepEqual(stateOf([...inProd, ...ran('my-verify', 'failed')], c.ref, at(90), mine), { state: 'DEPLOYED', mark: 'verify failed', since: at(2) })
+    })
+
+    test('a run of a step that provides nothing gives no evidence', () => {
+      assert.equal(stateOf([...inProd, ...ran('verify', 'succeeded')], c.ref, at(90), mine).state, 'DEPLOYED')
+    })
+
+    test('a successful run of a step of your own that provides released moves a VERIFIED unit to RELEASED', () => {
+      const releasing = deliveryConfig({ flags: true, enabledKinds: ['announce'], provides: { verify: ['verified'], 'my-release': ['released'], announce: ['announced'] } })
+      const verified = [...inProd, ...ran('verify', 'succeeded')]
+      assert.equal(stateOf(verified, c.ref, at(90), releasing).state, 'VERIFIED')
+      const release = (outcome: 'succeeded' | 'failed') =>
+        [...verified, runStarted('l2', c.ref, ['my-release'], [], { at: at(91) }), runFinished('l2', outcome, '', at(92))]
+      assert.equal(stateOf(release('failed'), c.ref, at(93), releasing).state, 'VERIFIED')
+      assert.deepEqual(stateOf(release('succeeded'), c.ref, at(93), releasing), { state: 'RELEASED', mark: null, since: at(92) })
+    })
+
+    test('with an enabled step that provides announced, the unit waits at RELEASED for its run', () => {
+      const announcing = deliveryConfig({ enabledKinds: ['my-announce'], provides: { verify: ['verified'], 'my-announce': ['announced'] } })
+      assert.equal(stateOf([...inProd, ...ran('verify', 'succeeded')], c.ref, at(90), announcing).state, 'RELEASED')
+      const announced = [...inProd, ...ran('verify', 'succeeded'), runStarted('l2', c.ref, ['my-announce'], [], { at: at(91) }), runFinished('l2', 'succeeded', '', at(92))]
+      assert.equal(stateOf(announced, c.ref, at(93), announcing).state, 'ANNOUNCED')
+      assert.equal(stateOf([...inProd, ...ran('verify', 'succeeded')], c.ref, at(90), deliveryConfig({ enabledKinds: [], provides: { verify: ['verified'], 'my-announce': ['announced'] } })).state, 'ANNOUNCED')
+    })
+  })
+
+  test('a deploy outside production keeps a merged unit at MERGED', () => {
+    assert.equal(stateOf(scenarios['a staging deploy'].events, change().ref).state, 'MERGED')
+  })
+
+  test('a production deploy moves a merged unit to DEPLOYED', () => {
+    const c = change()
+    assert.equal(stateOf([merged(c), deployed(c)], c.ref).state, 'DEPLOYED')
+  })
+
+  test('a deploy with no environment counts as production', () => {
+    assert.equal(stateOf(scenarios['a deploy with no environment'].events, change().ref).state, 'DEPLOYED')
+  })
+
+  test('a signal with no change and no work item makes a signal unit with no intent', () => {
+    const { events, now } = scenarios['an alert with no change and no work item']
+    const u = buildModel(events, alertCfg).units.get('alert:alerts.example/1')!
+    assert.equal(u.role, 'signal')
+    assert.deepEqual(u.signals.map((s) => s.signal.id), [events[0]!.payload.signal.id])
+    const out = plan(events, now, alertCfg)
+    assert.deepEqual(out.intents, [])
+    assert.deepEqual(out.events, [])
+  })
+
+  test('a signal unit shows with no lifecycle state and no next step', () => {
+    const { events, now } = scenarios['an alert with no change and no work item']
+    const view = views(events, now, alertCfg).find((v) => v.id === 'alert:alerts.example/1')!
+    assert.deepEqual(checkUnitView(view), [])
+    assert.equal(view.role, 'signal')
+    assert.equal(view.state, 'NONE')
+    assert.equal(view.goal, 'NONE')
+    assert.equal(view.next_intent, null)
+    assert.deepEqual(view.refs, ['alert:alerts.example/1'])
+    assert.equal(views(events, at(15 * 1440), alertCfg).length, 0)
+  })
+
+  test('a signal of a kind that no enabled step uses, with no change and no work item, makes no unit', () => {
+    const { events } = scenarios['an alert with no change and no work item']
+    assert.equal(buildModel(events, cfg).units.size, 0)
+  })
+
+  describe('a custom signal about a merge request, with no change data', () => {
+    const c = change()
+    const custom = recv('alert.fired', {}, { id: 'alert-1', refs: [c.ref, 'alert:alerts.example/1'], received: at(1) })
+    const opened = recv('change.opened', { change: c }, { received: at(2) })
+    const mergedSignal = recv('change.merged', { change: c, sha: 'm1', merged_at: at(3) }, { received: at(3) })
+
+    for (const [order, events] of [
+      ['before', [custom, opened, mergedSignal]],
+      ['after', [opened, mergedSignal, custom]]
+    ] as const) {
+      test(`${order} the signals of the merge request leaves the merge request its role and state`, () => {
+        const u = buildModel([...events], alertCfg).units.get(c.ref)!
+        assert.equal(u.role, 'author')
+        assert.equal(unitState(u, at(10), cfg).state, 'MERGED')
+        assert.ok(u.signals.some((s) => s.signal.id === 'alert-1'))
+      })
+    }
+
+    test('after the merge request joined the unit of its work item, the signal joins that unit, on the change', () => {
+      const keyed = change({ branch: 'PROJ-12-fix' })
+      const alert = recv('alert.fired', {}, { id: 'alert-2', refs: [keyed.ref], received: at(2) })
+      const model = buildModel([recv('change.opened', { change: keyed }, { received: at(1) }), alert], alertCfg)
+      assert.deepEqual([...model.units.keys()], ['item:jira/PROJ-12'])
+      assert.deepEqual(model.units.get('item:jira/PROJ-12')!.signals.map((s) => [s.signal.id, s.change]).at(-1), ['alert-2', keyed.ref])
+    })
   })
 
   test('a paused unit plans nothing', () => {
+    assert.deepEqual(planOf('a paused unit that needs a rebase').intents, [])
+  })
+
+  describe('the use of a signal counts for each step', () => {
     const c = change()
-    const events = [recv('change.opened', { change: c }), recv('change.needs_rebase', { change: c, sha: 'a', shared: false }),
-      { id: '00000000-0000-4000-8000-000000000001', type: 'unit.paused', at: at(0), refs: [], payload: { unit: c.ref } }]
-    assert.deepEqual(plan(events, at(1), cfg).intents, [])
+    const ci = recv('ci.failed', { change: c, pipeline: 9, failed_jobs: ['lint'], cause: 'own' }, { id: 'ci-1', received: at(1) })
+    const usedBy = (events: Envelope[], step: string) => isUsed(buildModel([ci, ...events], cfg), step, 'ci-1')
+
+    test('a started run uses its signals for each kind of the run, and for no other step', () => {
+      const started = runStarted('l1', c.ref, ['rebase', 'fix-ci'], ['ci-1'])
+      assert.deepEqual(['rebase', 'fix-ci', 'triage'].map((s) => usedBy([started], s)), [true, true, false])
+    })
+
+    test('a skip event with a step uses its signals for that step only', () => {
+      const skip = envelope('unit.trigger_skipped', at(2), [], { unit: c.ref, signals: ['ci-1'], reason: 'r', step: 'fix-ci-shared' })
+      assert.deepEqual(['fix-ci-shared', 'fix-ci'].map((s) => usedBy([skip], s)), [true, false])
+    })
+
+    test('an older skip event with no step uses its signals for every step', () => {
+      const skip = envelope('unit.trigger_skipped', at(2), [], { unit: c.ref, signals: ['ci-1'], reason: 'r' })
+      assert.deepEqual(['fix-ci-shared', 'fix-ci', 'my-step'].map((s) => usedBy([skip], s)), [true, true, true])
+    })
+
+    test('a skipped intent uses its signals for its kind', () => {
+      const skip = envelope('intent.skipped', at(2), [], { unit: c.ref, kind: 'fix-ci', signals: ['ci-1'], reason: 'r' })
+      assert.deepEqual(['fix-ci', 'rebase'].map((s) => usedBy([skip], s)), [true, false])
+    })
+
+    test('a skip event names the step that skipped the signals', () => {
+      const skipsOf = (name: ScenarioName) => planOf(name).events.filter((e) => e.type === 'unit.trigger_skipped')
+        .map((e) => (e.payload as { step: string }).step)
+      assert.deepEqual(skipsOf('a pipeline that the target branch fails too'), ['fix-ci-shared'])
+      assert.deepEqual(skipsOf('a pipeline with no failed job in the code'), ['fix-ci-none'])
+      assert.deepEqual(skipsOf('a review with no unresolved threads'), ['address-comments'])
+    })
   })
 
   test('a review request plans one review, and comments without unresolved threads are skipped', () => {
-    const theirs = change({ n: 7, mine: false })
-    assert.deepEqual(plan([recv('review.requested', { change: theirs })], at(1), cfg).intents.map((i) => i.kind), ['review'])
-    const c = change()
-    const out = plan([recv('change.opened', { change: c }), recv('review.submitted', { change: c, reason: 'review', threads: 0 })], at(1), cfg)
+    assert.deepEqual(kinds(planOf('a review request')), ['review'])
+    const out = planOf('a review with no unresolved threads')
     assert.deepEqual(out.intents, [])
     assert.ok(out.events.some((e) => e.type === 'unit.trigger_skipped'))
   })

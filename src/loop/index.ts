@@ -1,17 +1,19 @@
 // One tick: take the Store lock, run Intake, Delivery, Autonomy and Dispatch in that order, and
 // append the events of each step before the next one reads them. A step that fails stops the tick.
-import { type Envelope, type Instant, type Intent } from '../core/index.ts'
+import { type Envelope, type Instant, type Intent, type Step } from '../core/index.ts'
 import { buildSnapshot, judge, type AutonomyPolicy } from '../autonomy/index.ts'
-import { plan, type DeliveryConfig } from '../delivery/index.ts'
+import type { DeliveryConfig } from '../delivery/index.ts'
 import { dispatch, type DispatchConfig } from '../dispatch/index.ts'
 import { intake } from '../intake/index.ts'
 import type { InputPort, NotifyPort, RuntimePort } from '../ports/index.ts'
+import { plan } from '../steps/index.ts'
 import { LAST_TICK, LockBusyError, type Store } from '../store/index.ts'
 
 export interface Engine {
   store: Store
   now: () => Instant
   delivery: DeliveryConfig
+  steps: Record<string, Step>
   autonomy: AutonomyPolicy
   dispatch: DispatchConfig
   inputs: InputPort[]
@@ -69,7 +71,7 @@ async function runSteps(engine: Engine, options: TickOptions): Promise<TickResul
     add(taken.events)
     store.setMeta('cursors', taken.cursors)
 
-    const planned = plan(events, now, engine.delivery)
+    const planned = plan(events, now, { delivery: engine.delivery, steps: engine.steps })
     add(planned.events)
     intents = planned.intents
   }

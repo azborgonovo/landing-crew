@@ -1,14 +1,14 @@
 // Shape checks for the JSON that crosses a contract. Each check returns the list of problems,
 // empty when the value fits.
-import type { DecisionCard, Envelope, Intent, Signal, UnitView } from './types.ts'
+import type { DecisionCard, Envelope, Intent, RunReport, Signal, UnitView } from './types.ts'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
-const REF = /^(change|commit|item|deploy|branch|unit|lease|pipeline|workspace):\S+$/
+const REF = /^[a-z][a-z0-9-]*:\S+$/
 
 type Check = (value: unknown, path: string, problems: string[]) => void
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 const str: Check = (v, p, out) => { if (typeof v !== 'string') out.push(`${p} must be a string`) }
 const nonEmpty: Check = (v, p, out) => { if (typeof v !== 'string' || v === '') out.push(`${p} must be a non-empty string`) }
@@ -64,7 +64,12 @@ export const checkIntent = (v: unknown): string[] => run(shape({
   signals: strings, caused_by: strOrNull, reason: str,
   facts: optional((f, p, out) => {
     if (!isObject(f) || Object.values(f).some((b) => typeof b !== 'boolean')) out.push(`${p} must map names to booleans`)
-  })
+  }),
+  vars: optional((f, p, out) => {
+    if (!isObject(f) || Object.values(f).some((s) => typeof s !== 'string')) out.push(`${p} must map paths to strings`)
+  }),
+  label: optional(str),
+  card: optional((c, p, out) => shape({ question: optional(str), cost: optional(str) }, true)(c, p, out))
 }, true), v, 'intent')
 export const isIntent = (v: unknown): v is Intent => checkIntent(v).length === 0
 
@@ -85,9 +90,31 @@ export const checkCard = (v: unknown): string[] => run((c, p, out) => {
 export const isCard = (v: unknown): v is DecisionCard => checkCard(v).length === 0
 
 export const checkUnitView = (v: unknown): string[] => run(shape({
-  id: nonEmpty, role: (r, p, out) => { if (!['author', 'reviewer', 'item'].includes(r as string)) out.push(`${p} is unknown`) },
-  title: str, state: nonEmpty, goal: nonEmpty, refs, urls: strings, item_url: strOrNull, next_intent: strOrNull,
+  id: nonEmpty, role: (r, p, out) => { if (!['author', 'reviewer', 'item', 'signal'].includes(r as string)) out.push(`${p} is unknown`) },
+  title: str, state: nonEmpty, goal: nonEmpty, refs, urls: strings, item_url: strOrNull, next_intent: strOrNull, label: strOrNull,
   stuck_since: utcOrNull, blocked: (b, p, out) => { if (b !== null) shape({ reason: str, since: utc }, true)(b, p, out) },
   paused: bool, mark: strOrNull
 }, true), v, 'unit')
 export const isUnitView = (v: unknown): v is UnitView => checkUnitView(v).length === 0
+
+const REPORT_STATUS = ['succeeded', 'failed', 'needs_input']
+
+export const checkReport = (v: unknown): string[] => run((r, p, out) => {
+  shape({
+    status: (s, sp, o) => { if (!REPORT_STATUS.includes(s as string)) o.push(`${sp} must be succeeded, failed or needs_input`) },
+    summary: nonEmpty,
+    question: optional(nonEmpty),
+    evidence: optional((e, ep, o) => {
+      if (!Array.isArray(e)) return void o.push(`${ep} must be an array`)
+      e.forEach((link, i) => shape({
+        label: nonEmpty,
+        url: (u, up, uo) => { if (typeof u !== 'string' || !/^https?:\/\/\S+$/.test(u)) uo.push(`${up} must be an http or https URL`) }
+      })(link, `${ep}[${i}]`, o))
+    }),
+    facts: optional((f, fp, o) => {
+      if (!isObject(f) || Object.values(f).some((s) => typeof s !== 'string')) o.push(`${fp} must map names to strings`)
+    })
+  })(r, p, out)
+  if (isObject(r) && r.status === 'needs_input' && r.question === undefined) out.push(`${p}.question is missing`)
+}, v, 'report')
+export const isReport = (v: unknown): v is RunReport => checkReport(v).length === 0

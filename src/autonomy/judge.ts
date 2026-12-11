@@ -4,7 +4,7 @@ import {
   envelope, intentSkipped, minutes, ms, stableId, toInstant,
   type DecisionAnswered, type DecisionCard, type Envelope, type Instant, type Intent, type Verdict
 } from '../core/index.ts'
-import { classOf, findPrecedent, startLevel, trustKey, trustLedger, type AutonomyPolicy } from './policy.ts'
+import { classOf, findPrecedent, skillOf, startLevel, trustKey, trustLedger, type AutonomyPolicy } from './policy.ts'
 
 const COST: Record<number, string> = {
   1: 'a local change that is easy to undo',
@@ -100,8 +100,7 @@ export function judge(intents: Intent[], events: Envelope[], now: Instant, polic
       continue
     }
 
-    const skill = policy.skills[intent.kind] ?? ''
-    let level = ledger.get(trustKey(intent.kind, intent.repo, skill)) ?? startLevel(intent.kind, cls, policy)
+    let level = ledger.get(trustKey(intent.kind, intent.repo, skillOf(intent.kind, policy))) ?? startLevel(intent.kind, cls, policy)
     if (cls >= 5) level = 'propose'
     const precedent = level === 'propose' ? findPrecedent(intent.kind, intent.repo, cls, d.answers, now, policy) : null
     if (precedent) {
@@ -114,8 +113,8 @@ export function judge(intents: Intent[], events: Envelope[], now: Instant, polic
     }
     const id = stableId('card', intent.id)
     const newCard: DecisionCard = {
-      id, unit: intent.unit, question: `Run ${intent.kind} on ${intent.url ?? intent.unit}? ${intent.reason}`.trim(),
-      options: ['run', 'skip'], default: 'skip', expires_at: expiry, cost_if_wrong: COST[cls] ?? '',
+      id, unit: intent.unit, question: intent.card?.question ?? `Run ${intent.kind} on ${intent.url ?? intent.unit}? ${intent.reason}`.trim(),
+      options: ['run', 'skip'], default: 'skip', expires_at: expiry, cost_if_wrong: intent.card?.cost ?? COST[cls] ?? '',
       diff_excerpt: '', precedent: null, url: intent.url, source: 'intent', intent_id: intent.id
     }
     out.events.push(envelope('decision.opened', now, intent.refs, { card: newCard, kind: intent.kind, repo: intent.repo }, stableId('opened', id)))

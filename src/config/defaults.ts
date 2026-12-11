@@ -1,44 +1,156 @@
 // The default configuration. landing-crew.local.json in the data folder replaces any of these
 // keys: objects merge key by key, and every other value replaces the default.
-import type { ActionRule } from '../core/index.ts'
+import type { ActionRule, Source, Step } from '../core/index.ts'
 
 export const defaults = {
-  /** The intent kinds that the engine plans. Leave one out to turn its watcher off. */
-  enabledKinds: ['review', 'rebase', 'fix-ci', 'address-comments', 'triage', 'verify'],
+  /**
+   * The steps: each one connects a signal or a unit state to an agent session. `{url}` in `run` is
+   * the URL of the MR or work item. A step with an empty or no `run` starts no session.
+   */
+  steps: {
+    review: {
+      description: 'When someone asks you to review an MR, review it and post comments.',
+      enabled: true,
+      on: { signal: 'review.requested' },
+      where: { 'unit.role': 'reviewer', 'target.open': true, 'signal.caused': { in: [true, false] } },
+      target: 'change',
+      run: '/pr-review {url} comments-only', session: 'bare',
+      autonomy: { class: 3, start: 'act_and_report' },
+      show: { text: 'review requested', notify: ['started', 'finished', 'failed'] }
+    },
+    rebase: {
+      description: 'When your open MR needs a rebase, rebase it.',
+      enabled: true,
+      on: { signal: 'change.needs_rebase', latest: true },
+      where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.caused': { in: [true, false] } },
+      target: 'change',
+      run: '/update-branch {url}', session: 'chain', order: 10,
+      // A rebase of a branch that other people push to rewrites shared history.
+      autonomy: { class: 2, start: 'act_and_report', raise: { class: 4, where: { 'signal.data.shared': true } } },
+      show: { text: 'needs rebase at {signal.data.sha}', notify: ['started', 'finished', 'failed'] }
+    },
+    'fix-ci': {
+      description: 'When the pipeline of your open MR fails in its own code, fix it.',
+      enabled: true,
+      // A rebase starts a new pipeline, and a run after the failure already pushed: the next pipeline decides.
+      on: { signal: 'ci.failed', latest: true, freshSinceRun: true, supersededBy: ['rebase'] },
+      where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.data.cause': 'own', 'signal.caused': { in: [true, false] } },
+      target: 'change',
+      run: '/fix-failing-pipeline {url}', session: 'chain', order: 20,
+      autonomy: { class: 2, start: 'act_and_report', dailyLimit: 2 },
+      show: { text: 'pipeline {signal.data.pipeline} failed: {signal.data.failed_jobs}', notify: ['started', 'finished', 'failed'] }
+    },
+    'fix-ci-shared': {
+      description: 'When the pipeline of your open MR fails the same jobs as the target branch, notify you.',
+      enabled: true,
+      on: { signal: 'ci.failed', latest: true, freshSinceRun: true, supersededBy: ['rebase'] },
+      where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.data.cause': 'shared', 'signal.caused': { in: [true, false] } },
+      target: 'change',
+      show: { text: 'the target branch fails the same jobs', notify: ['planned'] }
+    },
+    'fix-ci-none': {
+      description: 'When the pipeline of your open MR fails with no failed job in its code, record it and start nothing.',
+      enabled: true,
+      on: { signal: 'ci.failed', latest: true, freshSinceRun: true, supersededBy: ['rebase'] },
+      where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.data.cause': 'none', 'signal.caused': { in: [true, false] } },
+      target: 'change',
+      show: { text: 'fix-ci: no job failed in the code' }
+    },
+    'review-bot-unmatched': {
+      description: 'When the review bot posts no note that starts with its summary marker, notify you.',
+      enabled: true,
+      on: { signal: 'review.bot_unmatched' },
+      where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.caused': { in: [true, false] } },
+      target: 'change',
+      show: { text: 'the review bot posted no note that starts with its summary marker', notify: ['planned'] }
+    },
+    'address-comments': {
+      description: 'When a review of your open MR leaves unresolved threads, address them, and wait for your review.',
+      enabled: true,
+      on: { signal: 'review.submitted', latestDecides: true },
+      where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.data.threads': { not: 0 } },
+      target: 'change',
+      run: '/address-pr-comments {url}', session: 'chain', order: 30,
+      autonomy: { class: 3, start: 'act_and_report', dailyLimit: 9 },
+      show: { text: '{signal.data.threads} unresolved threads', keepOpen: true, notify: ['started', 'finished', 'failed'] }
+    },
+    triage: {
+      description: 'When a work item matches the triage query, triage it.',
+      enabled: true,
+      on: { signal: 'item.created' },
+      where: { 'signal.data.triaged': false, 'unit.role': { not: 'reviewer' }, 'signal.caused': { in: [true, false] } },
+      target: 'item',
+      run: '/triage-work-item {url}', session: 'chain',
+      autonomy: { class: 3, start: 'act_and_report' },
+      show: { text: 'matched the triage query', notify: ['started', 'finished', 'failed'] }
+    },
+    verify: {
+      description: 'When your change is in production, check that it works there. Set run to turn it on.',
+      enabled: true,
+      // Production needs time to get traffic on the change.
+      on: { state: 'DEPLOYED', for: 60 },
+      where: { 'unit.mark': { not: 'verify failed' } },
+      target: 'unit',
+      run: '', session: 'chain',
+      autonomy: { class: 1, start: 'act_and_report' },
+      show: { notify: ['started', 'finished', 'failed'] },
+      provides: ['verified']
+    },
+    release: {
+      description: 'When a unit is verified and its feature flag is off, release it.',
+      enabled: false,
+      on: { state: 'VERIFIED' },
+      target: 'unit',
+      autonomy: { class: 6 },
+      show: { notify: ['started', 'finished', 'failed'] },
+      provides: ['released']
+    },
+    announce: {
+      description: 'When a unit is released, announce it.',
+      enabled: false,
+      on: { state: 'RELEASED' },
+      target: 'unit',
+      autonomy: { class: 7 },
+      show: { notify: ['started', 'finished', 'failed'] },
+      provides: ['announced']
+    },
+    close: {
+      description: 'When the watch window passes with no regression, close the work item.',
+      enabled: false,
+      on: { state: 'CLOSED' },
+      where: { 'unit.role': 'author' },
+      target: 'item',
+      autonomy: { class: 3 },
+      show: { notify: ['started', 'finished', 'failed'] }
+    },
+    'open-regression': {
+      description: 'When a unit regresses or its change is reverted, act on the regression.',
+      enabled: false,
+      on: { state: 'REGRESSED' },
+      target: 'unit',
+      autonomy: { class: 3 },
+      show: { notify: ['started', 'finished', 'failed'] }
+    }
+  } as Record<string, Step>,
 
   /**
-   * The prompt that starts the skill of each intent kind. `{url}` is the URL of the MR or work item.
-   * An intent kind with no command starts no session.
+   * The programs that report signals. The name of a source is the name of its cursor, so a new
+   * name starts a new baseline. The default sources take their options from codeHost and tracker.
    */
-  skills: {
-    review: '/pr-review {url} comments-only',
-    rebase: '/update-branch {url}',
-    'fix-ci': '/fix-failing-pipeline {url}',
-    'address-comments': '/address-pr-comments {url}',
-    triage: '/triage-work-item {url}',
-    verify: ''
-  } as Record<string, string>,
-
-  /**
-   * The kinds whose skill sets `disable-model-invocation`. Such a skill starts only from a prompt that
-   * is its bare slash command, so it never shares a session with another kind.
-   */
-  bareCommandKinds: ['review'],
-  /** The kinds that never share a session with another kind. Every bare command kind is one too. */
-  unchainableKinds: [] as string[],
+  sources: {
+    codeHost: { program: 'adapters/gitlab/main.ts', manifest: 'adapters/gitlab/source.json', enabled: true },
+    tracker: { program: 'adapters/jira/main.ts', manifest: 'adapters/jira/source.json', enabled: true },
+    workstation: { program: 'adapters/workstation/main.ts', manifest: 'adapters/workstation/source.json', enabled: true }
+  } as Record<string, Source>,
 
   /** Sessions at work at the same time. Sessions that wait for you do not count. */
   maxRunning: 3,
   /** A finished session stays open this long before it closes. */
   closeAfterIdleMin: 30,
-  /** Sessions of these kinds stay open after they finish, so you can review them. */
-  keepOpenKinds: ['address-comments'],
   /** A session that waits for you, or a kept-open one, closes after this long without activity. 0 never closes it. */
   releaseLockAfterMin: 1440,
   /** A session that works longer than this sends one notification. */
   jobTimeoutMin: 90,
-  /** The most sessions of a kind for one MR in one UTC day. */
-  dailyLimits: { 'fix-ci': 2, 'address-comments': 9 } as Record<string, number>,
   /** An MR that waits this long for your own work on its branch sends one notification. */
   blockedNotifyMin: 30,
   /** A decision card with no answer takes its default after this long. */
@@ -76,10 +188,8 @@ export const defaults = {
   },
 
   delivery: {
-    /** The state where a unit stops. `auto` is VERIFIED when skills.verify is set, else DEPLOYED. */
+    /** The state where a unit stops. `auto` is VERIFIED when steps.verify has a run, else DEPLOYED. */
     goal: 'auto',
-    /** The verify session starts this long after the deploy, so production has traffic. */
-    verifyAfterMin: 60,
     /** A merged unit that is not in production after this long goes into one notification per day. */
     deployStuckMin: 2880,
     /** After release, a unit closes when this long passes with no regression. */
@@ -89,16 +199,6 @@ export const defaults = {
   },
 
   autonomy: {
-    /** The blast class of each intent kind, from 1 (local) to 7 (people). A kind with no class waits. */
-    classes: {
-      review: 3, rebase: 2, 'fix-ci': 2, 'address-comments': 3, triage: 3, verify: 1,
-      define: 3, release: 6, announce: 7, close: 3, 'open-regression': 3, merge: 5
-    } as Record<string, number>,
-    /** The level of each kind before it earns trust: act, act_and_report or propose. */
-    startLevels: {
-      review: 'act_and_report', rebase: 'act_and_report', 'fix-ci': 'act_and_report',
-      'address-comments': 'act_and_report', triage: 'act_and_report', verify: 'act_and_report'
-    } as Record<string, string>,
     /** Clean outcomes in a row that move a (kind, repository, skill) up one level. */
     promoteAfter: 5,
     /** An answer applies again to the same kind and repository for this many days, never to class 5 to 7. */
@@ -129,11 +229,8 @@ export const defaults = {
   /** The guard rules snapshot older than this denies every call. Keep it above the clock interval. */
   guardTtlSec: 900,
 
-  /** The program of each port: a path in this clone, or an absolute path. Empty turns the port off. */
+  /** The program of the runtime and notify ports: a path in this clone, or an absolute path. Empty turns the port off. */
   adapters: {
-    codeHost: 'adapters/gitlab/main.ts',
-    tracker: 'adapters/jira/main.ts',
-    workstation: 'adapters/workstation/main.ts',
     runtime: 'adapters/orca/main.ts',
     notify: 'adapters/notify/main.ts'
   } as Record<string, string>,

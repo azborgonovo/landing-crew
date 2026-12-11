@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { join, resolve } from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { AdapterError, checkPoll, type Signal } from '../src/core/index.ts'
@@ -35,9 +36,8 @@ const gitlabRoutes: Route[] = [
   { match: 'merge_requests\\?scope=assigned_to_me&state=opened', stdout: [mr] },
   { match: '/commits', stdout: [{ author_email: 'me@example.com', author_name: 'Me' }] }
 ]
-const gitlabPoll = (since: unknown = null) => ({
-  op: 'poll', since_cursor: since, options: {
-    wants: { review: false, rebase: true, fix_ci: false, comments: false, delivery: false },
+const gitlabPoll = (since: unknown = null, kinds: string[] = ['change.needs_rebase']) => ({
+  op: 'poll', since_cursor: since, kinds, options: {
     bot_username: '', bot_summary_marker: '', settle_min: 5, review_min_threads: 1, rebase_behind_min: 2, prod_environments: ['production', 'prod']
   }
 })
@@ -81,11 +81,7 @@ describe('Adapter contract tests', () => {
     { match: 'deployments\\?environment=prod&', stdout: [{ sha: 'new', environment: { name: 'prod' }, updated_at: '2026-12-08T10:16:00Z' }] },
     { match: 'merge_base', stdout: { id: 'm13' } }
   ]
-  const deliveryPoll = (since: unknown = null) => {
-    const request = gitlabPoll(since)
-    request.options.wants = { review: false, rebase: false, fix_ci: false, comments: false, delivery: true }
-    return request
-  }
+  const deliveryPoll = (since: unknown = null) => gitlabPoll(since, ['change.merged', 'deploy.succeeded', 'deploy.unavailable'])
 
   test('gitlab: a deploy to an available prod environment counts, and a stopped production environment does not', async () => {
     const { answer, calls, error } = await call('gitlab', 'glab', deliveryRoutes, deliveryPoll())
@@ -100,6 +96,39 @@ describe('Adapter contract tests', () => {
     const { answer } = await call('gitlab', 'glab', deliveryRoutes, deliveryPoll(old))
     assert.ok((answer!.signals as Signal[]).some((s) => s.kind === 'deploy.succeeded'))
     assert.equal((answer!.cursor as { v: number }).v, 2)
+  })
+
+  test('gitlab: the kinds of the request decide what it looks for', async () => {
+    const none = await call('gitlab', 'glab', gitlabRoutes, gitlabPoll(null, ['alert.fired']))
+    assert.deepEqual(none.answer!.signals, [])
+    assert.deepEqual(none.calls(), ['api user'])
+  })
+
+  test('gitlab: a poll request with no kinds is invalid, and an old wants option does not replace them', async () => {
+    const { kinds, ...request } = gitlabPoll()
+    const wants = { review: false, rebase: true, fix_ci: false, comments: false, delivery: false }
+    const { error } = await call('gitlab', 'glab', gitlabRoutes, { ...request, options: { ...request.options, wants } })
+    assert.equal(error!.kind, 'invalid')
+  })
+
+  const manifest = (name: string) =>
+    JSON.parse(readFileSync(fileURLToPath(new URL(`../adapters/${name}/source.json`, import.meta.url)), 'utf8')) as
+      { signals: Record<string, { data?: Record<string, { title: string; type: string }> }> }
+
+  /** The kinds and data fields of the signals that the manifest does not declare. */
+  const undeclared = (name: string, signals: Signal[]) => {
+    const declared = manifest(name).signals
+    return signals.flatMap((s) => {
+      const fields = declared[s.kind]?.data
+      if (!declared[s.kind]) return [s.kind]
+      return Object.keys(s.data ?? {}).filter((f) => !fields?.[f]?.title || !fields[f]!.type).map((f) => `${s.kind}.${f}`)
+    })
+  }
+
+  test('gitlab: each signal and data field is in the manifest, with a title and a type', async () => {
+    const rebase = await call('gitlab', 'glab', gitlabRoutes, gitlabPoll())
+    const delivery = await call('gitlab', 'glab', deliveryRoutes, deliveryPoll())
+    assert.deepEqual(undeclared('gitlab', [...rebase.answer!.signals as Signal[], ...delivery.answer!.signals as Signal[]]), [])
   })
 
   test('auth_error_shape', async () => {
@@ -126,6 +155,13 @@ describe('Adapter contract tests', () => {
     assert.deepEqual(checkPoll(answer), [])
     const signals = answer!.signals as Signal[]
     assert.deepEqual(signals.map((s) => [s.refs[0], (s.data as { triaged: boolean }).triaged]), [['item:jira/PROJ-1', true], ['item:jira/PROJ-2', false]])
+  })
+
+  test('jira: each signal and data field is in the manifest, with a title and a type', async () => {
+    const issues = { data: { issues: [{ key: 'PROJ-1', url: 'https://tracker.example/browse/PROJ-1', summary: 'About PROJ-1' }] } }
+    const { answer } = await call('jira', 'twg', [{ match: '.', stdout: issues }],
+      { op: 'poll', since_cursor: null, options: { name: 'jira', triage_query: 'project = PROJ', triage_done_marker: 'Triaged with' } })
+    assert.deepEqual(undeclared('jira', answer!.signals as Signal[]), [])
   })
 
   test('jira: a login failure is an auth error', async () => {
@@ -300,6 +336,176 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(second.answer!.state, 'done')
   })
 
+  /** A run whose spec names a report file, with `report` written to it: a string as it is, an object as JSON, or no file. */
+  function reportRun(dir: string, report?: unknown): string {
+    const path = join(dir, 'report.json')
+    if (report !== undefined) writeFileSync(path, typeof report === 'string' ? report : JSON.stringify(report))
+    rememberRun(dir, 'terminal:t1', '/fix-failing-pipeline https://x', path)
+    return path
+  }
+  const modelCalls = (calls: () => string[]) => calls().filter((c) => c.startsWith('-p')).length
+  const fixed = {
+    status: 'succeeded', summary: 'Fixed the lint error and pushed 1 commit.',
+    evidence: [{ label: 'Pipeline 9', url: 'https://gitlab.example/my-group/app/-/pipelines/9' }], facts: { traffic: 'none' }
+  }
+
+  test('a start remembers the report path of the run', async () => {
+    const dir = tempDir()
+    const routes: Route[] = [ready, { match: '^agent launch', stdout: { ok: true, result: { outcome: { handle: 'term_9' } } } }]
+    const start = { op: 'start', spec: 'x', workdir: tempDir(), title: 't', report_path: join(dir, 'r.json'), options: {} }
+    assert.equal((await call('orca', 'orca', routes, start, dir)).error, null)
+    const run = JSON.parse(readFileSync(join(dir, 'adapters', 'orca', 'runs.json'), 'utf8'))['terminal:term_9']
+    assert.equal(run.report_path, join(dir, 'r.json'))
+  })
+
+  const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+  /** A git repository with one commit, as a work folder. */
+  function repo(): string {
+    const dir = tempDir()
+    git(dir, 'init', '-q')
+    git(dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'start')
+    return dir
+  }
+  const launch: Route[] = [ready, { match: '^agent launch', stdout: { ok: true, result: { outcome: { handle: 'term_9' } } } }]
+  const startIn = (workdir: string, dir: string) =>
+    call('orca', 'orca', launch, { op: 'start', spec: 'x', workdir, title: 't', report_path: join(workdir, '.landing-crew', 'reports', 'l1.json'), options: {} }, dir)
+  const excludeLines = (workdir: string) => {
+    const file = resolve(workdir, git(workdir, 'rev-parse', '--git-path', 'info/exclude').stdout.trim())
+    return readFileSync(file, 'utf8').split('\n').filter((l) => l === '.landing-crew/')
+  }
+
+  test('a start makes the report folder, and keeps its top folder out of git once', async () => {
+    const workdir = repo()
+    const dir = tempDir()
+    assert.equal((await startIn(workdir, dir)).error, null)
+    assert.ok(existsSync(join(workdir, '.landing-crew', 'reports')))
+    await startIn(workdir, dir)
+    assert.deepEqual(excludeLines(workdir), ['.landing-crew/'])
+    writeFileSync(join(workdir, '.landing-crew', 'reports', 'l1.json'), '{}')
+    assert.equal(git(workdir, 'status', '--porcelain').stdout, '')
+  })
+
+  test('in a work folder that is a git worktree, the report folder stays out of git', async () => {
+    const main = repo()
+    const workdir = join(tempDir(), 'automations')
+    assert.equal(git(main, 'worktree', 'add', '-q', '--detach', workdir).status, 0)
+    assert.equal((await startIn(workdir, tempDir())).error, null)
+    assert.equal(git(workdir, 'check-ignore', '-q', '.landing-crew/reports/l1.json').status, 0)
+  })
+
+  test('a closed run deletes its report file', async () => {
+    const dir = tempDir()
+    const path = reportRun(dir, fixed)
+    const { error } = await call('orca', 'orca', [closed, { match: '^terminal close', stdout: { ok: true } }], { op: 'stop', handle: 'terminal:t1', options: {} }, dir)
+    assert.equal(error, null)
+    assert.ok(!existsSync(path))
+  })
+
+  test('a run whose session closed deletes its report file', async () => {
+    const dir = tempDir()
+    const path = reportRun(dir, fixed)
+    assert.equal((await call('orca', 'orca', [closed], pollBare, dir)).answer!.state, 'stopped')
+    assert.ok(!existsSync(path))
+  })
+
+  test('a valid report finishes the run, with no outcome model call', async () => {
+    const dir = tempDir()
+    reportRun(dir, fixed)
+    const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('INPUT')], pollBare, dir)
+    assert.equal(answer!.state, 'done')
+    assert.equal(answer!.outcome, 'succeeded')
+    assert.equal(answer!.evidence, fixed.summary)
+    assert.deepEqual(answer!.report, fixed)
+    assert.equal(modelCalls(calls), 0)
+  })
+
+  test('a report with the status failed fails the run', async () => {
+    const dir = tempDir()
+    reportRun(dir, { status: 'failed', summary: 'The test still fails.' })
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], pollBare, dir)
+    assert.equal(answer!.state, 'done')
+    assert.equal(answer!.outcome, 'failed')
+  })
+
+  test('a report that asks a question needs input, with its summary and no model call', async () => {
+    const dir = tempDir()
+    const report = { status: 'needs_input', summary: 'The fix is ready. It waits for your approval.', question: 'Should I push the fix?' }
+    reportRun(dir, report)
+    const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], summaryPoll, dir)
+    assert.equal(answer!.state, 'needs_input')
+    assert.deepEqual({ ...(answer!.question as object), id: '' }, { id: '', text: report.question, summary: report.summary })
+    assert.deepEqual(answer!.report, report)
+    assert.equal(modelCalls(calls), 0)
+  })
+
+  test('the same question of a report keeps its id, and a new question gets a new id', async () => {
+    const dir = tempDir()
+    const path = reportRun(dir, { status: 'needs_input', summary: 'It waits.', question: 'Should I push?' })
+    const routes = [terminal({}), idle, screen(finished)]
+    const first = await call('orca', 'orca', routes, pollBare, dir)
+    const again = await call('orca', 'orca', routes, pollBare, dir)
+    writeFileSync(path, JSON.stringify({ status: 'needs_input', summary: 'It waits.', question: 'Should I rebase?' }))
+    const other = await call('orca', 'orca', routes, pollBare, dir)
+    const id = (r: typeof first) => (r.answer!.question as { id: string }).id
+    assert.equal(id(first), id(again))
+    assert.notEqual(id(first), id(other))
+  })
+
+  for (const [name, report] of [
+    ['an unknown status', { status: 'done', summary: 'Done.' }],
+    ['no summary', { status: 'succeeded' }],
+    ['a question run with no question', { status: 'needs_input', summary: 'It waits.' }],
+    ['an evidence link that is not a URL', { status: 'succeeded', summary: 'Done.', evidence: [{ label: 'Log', url: 'see the log' }] }],
+    ['a fact that is not a string', { status: 'succeeded', summary: 'Done.', facts: { traffic: 0 } }],
+    ['text that is not JSON', 'Done.']
+  ] as const) {
+    test(`a report with ${name} is not valid, so the outcome model decides`, async () => {
+      const dir = tempDir()
+      reportRun(dir, report)
+      const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], pollBare, dir)
+      assert.equal(answer!.state, 'done')
+      assert.equal(answer!.report, undefined)
+      assert.equal(modelCalls(calls), 1)
+    })
+  }
+
+  test('a run with no report file falls back to the outcome model', async () => {
+    const dir = tempDir()
+    reportRun(dir)
+    const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], pollBare, dir)
+    assert.equal(answer!.state, 'done')
+    assert.equal(modelCalls(calls), 1)
+  })
+
+  test('a session at work is working, whatever its report says', async () => {
+    const dir = tempDir()
+    reportRun(dir, fixed)
+    const { answer } = await call('orca', 'orca', [terminal({}), busy], pollBare, dir)
+    assert.equal(answer!.state, 'working')
+  })
+
+  test('a report that the agent wrote before its session went idle stays while the session works', async () => {
+    const dir = tempDir()
+    const path = reportRun(dir, fixed)
+    assert.equal((await call('orca', 'orca', [terminal({}), busy], pollBare, dir)).answer!.state, 'working')
+    assert.ok(existsSync(path))
+    const stopped = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('INPUT')], pollBare, dir)
+    assert.deepEqual(stopped.answer!.report, fixed)
+    assert.equal(modelCalls(stopped.calls), 0)
+  })
+
+  test('a report from before your last message in the session is old, so the outcome model decides', async () => {
+    const dir = tempDir()
+    reportRun(dir, { status: 'needs_input', summary: 'It waits.', question: 'Should I push?' })
+    const file = savedSession(dir, 'own', '/fix-failing-pipeline https://x')
+    const answered = { type: 'user', timestamp: new Date(Date.now() + 60_000).toISOString(), message: { content: 'Yes, push it.' } }
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\n${JSON.stringify(answered)}\n`)
+    const stopped = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], pollBare, dir)
+    assert.equal(stopped.answer!.state, 'done')
+    assert.equal(stopped.answer!.report, undefined)
+    assert.equal(modelCalls(stopped.calls), 1)
+  })
+
   const summaryPoll = { ...pollBare, options: { ...pollBare.options, outcome_summary_prompt_file: fileURLToPath(new URL('../summary-prompt.txt', import.meta.url)) } }
   const summarized = (stdout: string, code = 0): Route => ({ match: 'at most 120 characters', stdout, code })
   const summaryCalls = (calls: () => string[]) => calls().filter((c) => c.includes('at most 120 characters')).length
@@ -407,9 +613,10 @@ describe('AgentRuntime adapter contract tests', () => {
     writeFileSync(file, [{ type: 'summary' }, { type: 'user', message: { content: firstPrompt } }].map((r) => JSON.stringify(r)).join('\n'))
     return file
   }
-  function rememberRun(dir: string, handle: string, spec: string): void {
+  function rememberRun(dir: string, handle: string, spec: string, reportPath?: string): void {
     mkdirSync(join(dir, 'adapters', 'orca'), { recursive: true })
-    writeFileSync(join(dir, 'adapters', 'orca', 'runs.json'), JSON.stringify({ [handle]: { workdir: '/work/automations', spec } }))
+    const run = { workdir: '/work/automations', spec, ...(reportPath ? { report_path: reportPath } : {}) }
+    writeFileSync(join(dir, 'adapters', 'orca', 'runs.json'), JSON.stringify({ [handle]: run }))
   }
   const moved = (dir: string, name: string) => existsSync(join(dir, 'adapters', 'orca', 'sessions', `${name}.jsonl`))
 
