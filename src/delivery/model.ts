@@ -60,8 +60,6 @@ export interface Run {
   evidence: string
   /** The facts of the report of the run, or null when the run has no report. */
   facts: Record<string, string> | null
-  /** The summary of the report of the run, or null when the run has no report. */
-  summary: string | null
   finishedAt: Instant | null
 }
 
@@ -212,7 +210,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
       case 'run.started': {
         const run: Run = {
           lease: String(p.lease), kinds: p.kinds as string[], at: e.at, signals: p.signals as string[], refs: e.refs,
-          outcome: null, evidence: '', facts: null, summary: null, finishedAt: null
+          outcome: null, evidence: '', facts: null, finishedAt: null
         }
         runsByLease.set(run.lease, run)
         units.get(String(p.unit))?.runs.push(run)
@@ -227,7 +225,6 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
           run.evidence = String(p.evidence ?? '')
           const report = p.report as RunReport | undefined
           run.facts = report ? report.facts ?? {} : null
-          run.summary = report ? report.summary : null
           run.finishedAt = e.at
         }
         break

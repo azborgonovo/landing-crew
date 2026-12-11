@@ -67,7 +67,7 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 
 - The title: the merge request or work item, and the name of the run. The name is the `show.label` of each step of the run, or the step id.
 - A badge: "Needs you", "Failed", "State unknown", "Review", "Long run" (more than 90 minutes), or "Working". "Review" marks a finished run of a step with `show.keepOpen`, such as address-comments. It shows the time since the run finished, and it sends no "needs you" notification.
-- What the agent asks, if it needs you: two short sentences without links. The first says where the work stands, and the second says what the session waits for. If landing-crew has no summary, the row shows the first sentence of the question. You read the full question and answer it in the session.
+- A summary in two short sentences without links. The first says where the work stands. The second says what the session waits for, or what comes next for a finished run. If landing-crew has no summary, the row shows the first sentence of the question. You read the full question and answer it in the session.
 - "Open session", if Orca still has the terminal of the session open. A press brings that terminal to the front.
 - "Open MR" and "Open work item", for each one that the run has.
 - "Mark complete", for a run in review. Press it after you followed up on the run. The run moves to "Completed".

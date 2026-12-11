@@ -145,7 +145,8 @@ describe('Dispatch unit tests', () => {
     assert.ok(start.spec.startsWith(`/fix-failing-pipeline ${c.url}\n\n`))
     const sentence = start.spec.slice(start.spec.indexOf('\n\n') + 2)
     assert.ok(sentence.includes(start.report_path))
-    assert.match(sentence, /"status".*"summary".*"question".*"evidence".*"facts"/)
+    assert.match(sentence, /"status".*"question".*"evidence".*"facts"/)
+    assert.doesNotMatch(sentence, /"summary"/)
     assert.doesNotMatch(sentence, /orca|claude|gitlab|jira/i)
     assert.equal((r.out.find((e) => e.type === 'run.started')!.payload as { spec: string }).spec, start.spec)
   })
@@ -300,26 +301,43 @@ describe('Dispatch contract tests', () => {
   })
 
   const report = {
-    status: 'succeeded' as const, summary: 'Fixed the lint error and pushed 1 commit.',
+    status: 'succeeded' as const,
     evidence: [{ label: 'Pipeline 9', url: 'https://gitlab.example/my-group/app/-/pipelines/9' }], facts: { traffic: 'none' }
   }
 
-  test('a finished run keeps its report, and the run view shows its summary and evidence', async () => {
+  test('a finished run keeps its report, and the run view shows the summary of the runtime and the evidence of the report', async () => {
     const runtime = new FakeRuntime()
-    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded', evidence: report.summary, report })
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded', evidence: 'I pushed 1 commit.', summary: 'Fixed the lint error. Nothing waits on you.', report })
     const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
     const first = await run({ events, runtime })
     const finished = first.out.find((e) => e.type === 'run.finished')!
     assert.deepEqual((finished.payload as { report: unknown }).report, report)
+    assert.equal((finished.payload as { summary: string }).summary, 'Fixed the lint error. Nothing waits on you.')
     const view = runViews([...events, ...first.out])[0]!
-    assert.equal(view.summary, report.summary)
+    assert.equal(view.summary, 'Fixed the lint error. Nothing waits on you.')
     assert.deepEqual(view.evidence, report.evidence)
   })
 
-  test('a question from a report: the run view shows the summary and the evidence of the report', async () => {
+  test('a finished run with no report shows the summary of the runtime', async () => {
     const runtime = new FakeRuntime()
-    const asks = { status: 'needs_input' as const, summary: 'The fix is ready.', question: 'Push it?', evidence: report.evidence }
-    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'report:1', text: 'Push it?', summary: asks.summary }, report: asks })
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded', evidence: 'I pushed 1 commit.', summary: 'Fixed the lint error.' })
+    const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
+    const first = await run({ events, runtime })
+    assert.equal(runViews([...events, ...first.out])[0]!.summary, 'Fixed the lint error.')
+  })
+
+  test('a run that finished with a report summary from an older version still shows that summary', async () => {
+    const events = [
+      runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url }),
+      envelope('run.finished', at(1), ['lease:l1'], { lease: 'l1', outcome: 'succeeded', evidence: 'Old summary.', report: { ...report, summary: 'Old summary.' } })
+    ]
+    assert.equal(runViews(events)[0]!.summary, 'Old summary.')
+  })
+
+  test('a question from a report: the run view shows the summary of the question and the evidence of the report', async () => {
+    const runtime = new FakeRuntime()
+    const asks = { status: 'needs_input' as const, question: 'Push it?', evidence: report.evidence }
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'report:1', text: 'Push it?', summary: 'The fix is ready.' }, report: asks })
     const events = [runStarted('l1', c.ref, ['fix-ci'], [], { url: c.url })]
     const first = await run({ events, runtime })
     assert.deepEqual((first.out[0]!.payload as { report: unknown }).report, asks)

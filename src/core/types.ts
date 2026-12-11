@@ -201,7 +201,7 @@ export interface RunView {
   question: string | null
   /** While the run waits for you: where the work stands. After it finished: what it did. Null when the runtime gave none. */
   summary: string | null
-  /** The links that back the summary, from the report of the run. */
+  /** The evidence links from the report of the run. */
   evidence: EvidenceLink[]
 }
 
@@ -244,7 +244,8 @@ export interface EvidenceLink {
 /** What the agent of a run reports in the file that the spec of the run names. */
 export interface RunReport {
   status: 'succeeded' | 'failed' | 'needs_input'
-  summary: string
+  /** Only in reports of older runs. The runtime now writes the summary of a run. */
+  summary?: string
   /** What the run asks you. A report with the status needs_input must have it. */
   question?: string
   evidence?: EvidenceLink[]
@@ -256,6 +257,8 @@ export interface RunFinished {
   lease: string
   outcome: 'succeeded' | 'failed'
   evidence: string
+  /** Two short sentences on what the run did, when the runtime gave them. */
+  summary?: string
   /** True when the run is of a kind that waits for you to review it and mark it complete. */
   review?: boolean
   /** The report of the run, when its agent wrote a valid one. */

@@ -155,7 +155,8 @@ A run state has these fields:
 |---|---|
 | `state` | `working`, `needs_input`, `done`, `lost`, `stopped`, or `unknown`. `lost` means that the run stopped, but the runtime lost its window, so nobody can answer it. The engine closes a lost run at once. |
 | `outcome` | For `done`: `succeeded` or `failed`. |
-| `evidence` | For `done`: the report of the run. |
+| `evidence` | For `done`: the last message of the agent. |
+| `summary` | Optional, for `done`: two short sentences that say what the run did. |
 | `question` | For `needs_input`: `{ id, text, summary? }`. `text` is what the run asks. `summary` is optional: two short sentences that say where the work stands and what the run waits for. The `id` stays the same while the same question waits. |
 | `report` | Optional. The report that the agent wrote, if the runtime read a valid one. |
 
@@ -164,22 +165,21 @@ A report is a JSON object with these fields:
 | Field | Meaning |
 |---|---|
 | `status` | `succeeded`, `failed`, or `needs_input`. |
-| `summary` | What the run did, or where it stands. It must not be empty. |
 | `question` | What the run asks you. A report with the status `needs_input` must have it. |
-| `evidence` | Optional. A list of links that back the summary. Each link is `{ label, url }`, and `url` starts with `http://` or `https://`. |
+| `evidence` | Optional. A list of links that back the result of the run. Each link is `{ label, url }`, and `url` starts with `http://` or `https://`. |
 | `facts` | Optional. Names that map to text values, for the engine. A verify run that saw no traffic in production writes `"traffic": "none"`. |
 
-A runtime uses a report only if all fields are valid. Else it uses its own way to tell the state of the run. The engine reads the `report` only to show the run and to read its facts. The `state` and the `outcome` decide what the engine does.
+A report of an older run can also have `summary`, and the engine shows it for that run. A runtime uses a report only if all fields are valid. Else it uses its own way to tell the state of the run. The engine reads the `report` only to show the run and to read its facts. The `state` and the `outcome` decide what the engine does.
 
 The Orca adapter also does these things:
 
 - It starts each run as a plain Claude terminal with `orca agent launch`. It keeps the `report_path` of the run.
 - Before the start, it makes the folder of the report file. If the file is in the work folder, it adds the top folder of the file to the git exclude file of the work folder, once. It finds that file with `git rev-parse --git-path info/exclude`, so a work folder that is a git worktree works too. When the run stops or closes, it deletes the report file.
-- When the terminal is idle, it reads the report file first. If the report is valid, the report gives the state, and the adapter calls no model. The `question` of the report gives the question `text`, and its `summary` gives the question `summary`. A report describes only the stop that wrote it. So if the saved Claude session holds a message that you typed after the report file changed, the adapter ignores the report and reads the terminal, as below.
+- When the terminal is idle, it reads the report file first. If the report is valid, the report gives the state, and the adapter does not call the outcome model. The `question` of the report gives the question `text`. For a finished run, the last message of the agent in the saved Claude session gives the `evidence`. A report describes only the stop that wrote it. So if the saved Claude session holds a message that you typed after the report file changed, the adapter ignores the report and reads the terminal, as below.
 - If the run has no valid report, the adapter reads the terminal. A finished run and a run that waits for you look the same in a terminal, so it reads the end of the terminal with `outcome_pattern`, or asks `outcome_model` with `outcome_prompt_file`. The model reads the last message of the agent from the saved Claude session, or the end of the terminal if it finds no saved session. Tool output above a finished report can look like an open problem to the model.
 - If the model answers INPUT, the adapter asks a second time. If the model answers DONE, or INPUT two times, the adapter keeps the verdict for that message and that prompt. A change to the prompt file makes the model read the message again. In all other cases, the run waits for you, and the next poll asks again. A failed call counts as INPUT for that poll.
 - For the `question`, it takes the recap of Claude when it shows one. Else it takes the start of the last message of the agent. The `id` stays the same when Claude shows its recap later.
-- If `outcome_summary_prompt_file` is set, it asks `outcome_model` for the `summary` once per question. The model reads the task of the run and the last turns of its saved session, and writes at most 160 characters without links. If that call fails, the question has no `summary`, and the next poll tries again.
+- If `outcome_summary_prompt_file` is set, it asks `outcome_model` for the `summary` once per question, and once for a finished run. This applies with a report and without one. The model reads the task of the run and the last turns of its saved session, and writes at most 160 characters without links. If that call fails, the run state has no `summary`, and the next poll tries again.
 - A `worker:<id>` handle from an earlier version is followed until it closes. No new worker starts.
 - A terminal whose tab you closed still runs, so the adapter follows it like any other terminal. It never reports `lost`.
 - If a close with `--tab` leaves the terminal open, it closes the terminal without `--tab`.

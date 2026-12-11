@@ -169,7 +169,7 @@ const writeCache = (file: string, cache: Record<string, string>, key: string, va
 
 const SUMMARY_MAX = 160
 
-/** Where the work of a waiting session stands, and what it waits for, in two short sentences. Null when the summary is off or the model gave nothing. */
+/** What a stopped session did, and what it waits for, in two short sentences. Null when the summary is off or the model gave nothing. */
 async function summarize(id: string, context: string, o: Options): Promise<string | null> {
   if (!o.outcome_summary_prompt_file || !context.trim()) return null
   const cache = readCache(SUMMARY_CACHE)
@@ -190,9 +190,14 @@ function summaryContext(handle: string, words: string, records: Json[] | null): 
   return [task ? `Task of the session: ${task}` : '', `Last messages, oldest first:\n\n${turns || `Claude: ${words}`}`].filter(Boolean).join('\n\n')
 }
 
-async function asks(id: string, words: string, context: string, o: Options): Promise<unknown> {
+async function asks(id: string, words: string, context: string, o: Options, report?: RunReport): Promise<unknown> {
   const summary = await summarize(id, context, o)
-  return { state: 'needs_input', question: { id, text: clip(words), ...(summary ? { summary } : {}) } }
+  return { state: 'needs_input', question: { id, text: clip(words), ...(summary ? { summary } : {}) }, ...(report ? { report } : {}) }
+}
+
+async function finishes(id: string, outcome: string, evidence: string, context: string, o: Options, report?: RunReport): Promise<unknown> {
+  const summary = evidence ? await summarize(id, context, o) : null
+  return { state: 'done', outcome, evidence, ...(summary ? { summary } : {}), ...(report ? { report } : {}) }
 }
 
 /** Claude stops the same way after a question and after a finished task, so the end of the terminal tells them apart. */
@@ -205,13 +210,14 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   const records = () => (saved === undefined ? (saved = savedRecords(`terminal:${handle}`)) : saved)
   const savedMessage = () => { const r = records(); return r ? lastAgentText(r) : null }
   const ask = (words: string) => asks(`idle:${key}`, words, summaryContext(`terminal:${handle}`, words, records()), o)
+  const finish = (outcome: string, words: string) => finishes(`done:${key}`, outcome, words, summaryContext(`terminal:${handle}`, words, records()), o)
   if (o.outcome_pattern) {
     const pattern = new RegExp(o.outcome_pattern)
     for (const line of [...lines].reverse()) {
       const m = pattern.exec(line)
       if (m && ['done', 'needs-input', 'failed'].includes(m[1] ?? '')) {
-        if (m[1] === 'done') return { state: 'done', outcome: 'succeeded', evidence: line.trim() }
-        if (m[1] === 'failed') return { state: 'done', outcome: 'failed', evidence: line.trim() }
+        if (m[1] === 'done') return finish('succeeded', line.trim())
+        if (m[1] === 'failed') return finish('failed', line.trim())
         return ask(lastWords(screen, savedMessage))
       }
     }
@@ -232,7 +238,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
     if (sure) writeCache(OUTCOME_CACHE, cache, verdictKey, verdict)
   }
   const words = lastWords(screen, savedMessage)
-  if (verdict === 'DONE') return { state: 'done', outcome: 'succeeded', evidence: clip(words) }
+  if (verdict === 'DONE') return finish('succeeded', clip(words))
   return ask(words)
 }
 
@@ -251,10 +257,14 @@ function readReport(handle: string): RunReport | null {
 const typedSince = (handle: string, atMs: number): boolean =>
   (savedRecords(handle) ?? []).some((r) => userText(r) !== null && Date.parse(String(r.timestamp)) > atMs)
 
-function fromReport(handle: string, report: RunReport): unknown {
-  if (report.status !== 'needs_input') return { state: 'done', outcome: report.status, evidence: report.summary, report }
-  const question = report.question!
-  return { state: 'needs_input', question: { id: `report:${hash(handle + question)}`, text: clip(question), summary: report.summary }, report }
+function fromReport(handle: string, report: RunReport, o: Options): Promise<unknown> {
+  const records = savedRecords(handle)
+  if (report.status === 'needs_input') {
+    const question = report.question!
+    return asks(`report:${hash(handle + question)}`, question, summaryContext(handle, question, records), o, report)
+  }
+  const said = clip((records ? lastAgentText(records) : null) ?? '')
+  return finishes(`report:${hash(handle + report.status + said)}`, report.status, said, summaryContext(handle, said, records), o, report)
 }
 
 const isGone = (show: Json): boolean => {
@@ -278,7 +288,7 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   const wait = await waitIdle(handle)
   if (wait.ok !== false) {
     const report = readReport(`terminal:${handle}`)
-    return report ? fromReport(`terminal:${handle}`, report) : bareOutcome(handle, o)
+    return report ? fromReport(`terminal:${handle}`, report, o) : bareOutcome(handle, o)
   }
   switch (wait.error?.code) {
     case 'timeout': return { state: 'working' }

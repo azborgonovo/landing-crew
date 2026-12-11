@@ -34,9 +34,9 @@ describe('Delivery unit tests', () => {
     assert.equal(views(events, now)[0]!.next_intent, 'wait')
   })
 
-  const verifyReported = (summary: string, facts?: Record<string, string>) => [
+  const verifyReported = (evidence: string, facts?: Record<string, string>) => [
     merged(change()), deployed(change()), runStarted('l1', change().ref, ['verify'], [], { at: at(70) }),
-    envelope('run.finished', at(80), ['lease:l1'], { lease: 'l1', outcome: 'succeeded', evidence: summary, report: { status: 'succeeded', summary, ...(facts ? { facts } : {}) } })
+    envelope('run.finished', at(80), ['lease:l1'], { lease: 'l1', outcome: 'succeeded', evidence, report: { status: 'succeeded', ...(facts ? { facts } : {}) } })
   ]
 
   test('a verify run whose report has the fact traffic none keeps the unit at VERIFYING', () => {
@@ -44,16 +44,13 @@ describe('Delivery unit tests', () => {
     assert.deepEqual([st.state, st.mark], ['VERIFYING', 'no traffic yet'])
   })
 
-  test('a verify run whose report has another traffic fact passes VERIFYING, whatever the words of its summary', () => {
+  test('a verify run whose report has another traffic fact passes VERIFYING, whatever the words of its evidence', () => {
     assert.notEqual(stateOf(verifyReported('No traffic errors.', { traffic: 'some' }), change().ref).state, 'VERIFYING')
   })
 
-  test('a verify run whose report has no traffic fact keeps the unit at VERIFYING if its summary says no traffic', () => {
+  test('a verify run whose report has no traffic fact keeps the unit at VERIFYING if its evidence says no traffic', () => {
     const st = stateOf(verifyReported('Production saw no traffic on the change.'), change().ref)
     assert.deepEqual([st.state, st.mark], ['VERIFYING', 'no traffic yet'])
-    const report = { status: 'succeeded', summary: 'Production saw no traffic on the change.' }
-    const noEvidence = [...verifyReported('').slice(0, 3), envelope('run.finished', at(80), ['lease:l1'], { lease: 'l1', outcome: 'succeeded', evidence: '', report })]
-    assert.equal(stateOf(noEvidence, change().ref).state, 'VERIFYING')
     assert.notEqual(stateOf(verifyReported('Checked 3 criteria.'), change().ref).state, 'VERIFYING')
   })
 

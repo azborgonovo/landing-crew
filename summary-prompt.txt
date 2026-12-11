@@ -1,9 +1,9 @@
-You read a Claude Code session that stopped to wait for its user. The input gives the task of the session and its last messages, oldest first. The user reads your text in a sidebar, to know where the work stands without opening the session.
+You read a Claude Code session that stopped. It waits for its user, or it finished its task. The input gives the task of the session and its last messages, oldest first. The user reads your text in a sidebar, to know where the work stands without opening the session.
 
 Write two short sentences, at most 120 characters together:
 
 1. The first sentence says what the session did or found, as a result. Use the facts of the last messages.
-2. The second sentence says what the session waits for from the user. If the session waits on an earlier step, name that step.
+2. The second sentence says what the session waits for from the user. If the session waits on an earlier step, name that step. If the session finished and waits for nothing, say what comes next, or write only the first sentence.
 
 Example: Collector is fixed to read Jira when input is an MR URL. verify-prod-change still waits for your Grafana sign-in.
 

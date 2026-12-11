@@ -367,9 +367,9 @@ The class and the start level of each step are in [Steps](#steps). To make a ste
 
 ### Outcome of a session
 
-Each session runs as a plain agent. The spec of each run that is not `bare` asks the agent to write a report each time it stops. The report file is `<automationsWorktree>/.landing-crew/reports/<lease>.json`. Git ignores the folder `.landing-crew/` in that clone, and the file goes away when the run closes. The report gives the status, a summary, the question, evidence links, and facts. The runtime reads a valid report first, and then needs no model call. The panel shows the summary and the evidence links of the run. [PORTS.md](PORTS.md#agentruntime) gives the fields of a report.
+Each session runs as a plain agent. The spec of each run that is not `bare` asks the agent to write a report each time it stops. The report file is `<automationsWorktree>/.landing-crew/reports/<lease>.json`. Git ignores the folder `.landing-crew/` in that clone, and the file goes away when the run closes. The report gives the status, the question, evidence links, and facts. The runtime reads a valid report first, and then needs no outcome model call. The panel shows the evidence links of the run, and a summary that the runtime writes with `outcome.summaryPromptFile`. [PORTS.md](PORTS.md#agentruntime) gives the fields of a report.
 
-A verify run that finds no traffic in production writes the fact `"traffic": "none"`. The unit then stays at `VERIFYING`. If the `traffic` fact has another value, the unit moves on. If the run has no `traffic` fact, the unit stays there when its report summary or its evidence says "no traffic" or "traffic: none".
+A verify run that finds no traffic in production writes the fact `"traffic": "none"`. The unit then stays at `VERIFYING`. If the `traffic` fact has another value, the unit moves on. If the run has no `traffic` fact, the unit stays there when its evidence says "no traffic" or "traffic: none". The evidence is the last message of the agent.
 
 If a run has no valid report, these keys select how landing-crew tells a finished session from a session that waits for you. [PORTS.md](PORTS.md#agentruntime) tells how the Orca adapter uses them.
 
@@ -378,7 +378,7 @@ If a run has no valid report, these keys select how landing-crew tells a finishe
 | `outcome.pattern` | empty | A regular expression. Its first group captures `done`, `needs-input`, or `failed`. Empty uses a `claude -p` call. |
 | `outcome.model` | `haiku` | The model of the `claude -p` call. |
 | `outcome.promptFile` | `outcome-prompt.txt` | The system prompt of the `claude -p` call. |
-| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of the call that writes a two-sentence summary of a session that waits for you, for the panel and the notification. Empty turns the call off. |
+| `outcome.summaryPromptFile` | `summary-prompt.txt` | The system prompt of the call that writes a two-sentence summary of a session that waits for you or that finished, for the panel and the notification. Empty turns the call off. |
 
 ### Adapters
 

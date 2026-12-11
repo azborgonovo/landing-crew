@@ -89,7 +89,7 @@ export function specFor(kinds: string[], url: string, config: DispatchConfig, in
 /** The sentence that asks the agent of a run for its report. */
 export const reportRequest = (path: string): string =>
   `Each time you stop, write a JSON report to ${path}: {"status": "succeeded", "failed" or "needs_input", ` +
-  '"summary": "what you did, or where the work stands", "question": "what you ask, only for needs_input", ' +
+  '"question": "what you ask, only for needs_input", ' +
   '"evidence": [{"label": "a name", "url": "a link"}], "facts": {"a name": "a text value"}}. Leave out evidence and facts when you have none.'
 
 export async function dispatch(input: DispatchInput): Promise<Envelope[]> {
@@ -218,7 +218,7 @@ class Runs {
     if (!lease.finished) {
       const outcome = poll.outcome ?? 'succeeded'
       const review = outcome === 'succeeded' && l.kinds.some((k) => this.c.steps[k]?.show?.keepOpen === true)
-      this.emit('run.finished', lease, { lease: l.lease, outcome, evidence: poll.evidence ?? '', ...(review ? { review } : {}), ...reportOf(poll) })
+      this.emit('run.finished', lease, { lease: l.lease, outcome, evidence: poll.evidence ?? '', ...(poll.summary ? { summary: poll.summary } : {}), ...(review ? { review } : {}), ...reportOf(poll) })
       this.input.log(`The ${what} finished: ${outcome}`)
       if (!this.notifies(lease, outcome === 'succeeded' ? 'finished' : 'failed')) return
       if (review) this.say(`Claude ${this.label(lease)} waits for your review`, l.url ?? l.unit)

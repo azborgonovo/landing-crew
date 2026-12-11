@@ -11,11 +11,11 @@ const rank = (state: string): number => STATES.indexOf(state)
 /** The evidence that a run can provide to the state machine. */
 export const EVIDENCE = ['verified', 'released', 'announced']
 
-/** For a verify run with no `traffic` fact: a summary or evidence that says production had no traffic on the change keeps the unit in VERIFYING. */
+/** For a verify run with no `traffic` fact: evidence that says production had no traffic on the change keeps the unit in VERIFYING. */
 const NO_TRAFFIC = /no traffic|traffic:\s*none/i
 
 const noTraffic = (r: Run): boolean =>
-  r.facts?.traffic !== undefined ? r.facts.traffic === 'none' : NO_TRAFFIC.test(r.summary ?? '') || NO_TRAFFIC.test(r.evidence)
+  r.facts?.traffic !== undefined ? r.facts.traffic === 'none' : NO_TRAFFIC.test(r.evidence)
 
 export interface UnitState {
   state: string

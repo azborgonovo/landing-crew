@@ -345,7 +345,7 @@ describe('AgentRuntime adapter contract tests', () => {
   }
   const modelCalls = (calls: () => string[]) => calls().filter((c) => c.startsWith('-p')).length
   const fixed = {
-    status: 'succeeded', summary: 'Fixed the lint error and pushed 1 commit.',
+    status: 'succeeded',
     evidence: [{ label: 'Pipeline 9', url: 'https://gitlab.example/my-group/app/-/pipelines/9' }], facts: { traffic: 'none' }
   }
 
@@ -414,9 +414,20 @@ describe('AgentRuntime adapter contract tests', () => {
     const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('INPUT')], pollBare, dir)
     assert.equal(answer!.state, 'done')
     assert.equal(answer!.outcome, 'succeeded')
-    assert.equal(answer!.evidence, fixed.summary)
     assert.deepEqual(answer!.report, fixed)
     assert.equal(modelCalls(calls), 0)
+  })
+
+  test('a finished report gives the last saved message as evidence, and a summary from the summary model', async () => {
+    const dir = tempDir()
+    reportRun(dir, fixed)
+    const file = savedSession(dir, 'own', '/fix-failing-pipeline https://x')
+    writeFileSync(file, `${readFileSync(file, 'utf8')}\n${JSON.stringify({ type: 'assistant', isSidechain: false, message: { content: [{ type: 'text', text: 'I fixed the lint error.' }] } })}\n`)
+    const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), summarized('Fixed the lint error.'), ask('INPUT')], summaryPoll, dir)
+    assert.equal(answer!.state, 'done')
+    assert.equal(answer!.evidence, 'I fixed the lint error.')
+    assert.equal(answer!.summary, 'Fixed the lint error.')
+    assert.equal(outcomeCalls(calls), 0)
   })
 
   test('a report with the status failed fails the run', async () => {
@@ -427,15 +438,16 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(answer!.outcome, 'failed')
   })
 
-  test('a report that asks a question needs input, with its summary and no model call', async () => {
+  test('a report that asks a question needs input, with a summary from the summary model and no outcome model call', async () => {
     const dir = tempDir()
-    const report = { status: 'needs_input', summary: 'The fix is ready. It waits for your approval.', question: 'Should I push the fix?' }
+    const report = { status: 'needs_input', summary: 'A long summary that the agent wrote.', question: 'Should I push the fix?' }
     reportRun(dir, report)
-    const { answer, calls } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('DONE')], summaryPoll, dir)
+    const routes = [terminal({}), idle, screen(finished), summarized('The fix is ready. It waits for your approval.'), ask('DONE')]
+    const { answer, calls } = await call('orca', 'orca,claude', routes, summaryPoll, dir)
     assert.equal(answer!.state, 'needs_input')
-    assert.deepEqual({ ...(answer!.question as object), id: '' }, { id: '', text: report.question, summary: report.summary })
+    assert.deepEqual({ ...(answer!.question as object), id: '' }, { id: '', text: report.question, summary: 'The fix is ready. It waits for your approval.' })
     assert.deepEqual(answer!.report, report)
-    assert.equal(modelCalls(calls), 0)
+    assert.equal(outcomeCalls(calls), 0)
   })
 
   test('the same question of a report keeps its id, and a new question gets a new id', async () => {
@@ -453,7 +465,7 @@ describe('AgentRuntime adapter contract tests', () => {
 
   for (const [name, report] of [
     ['an unknown status', { status: 'done', summary: 'Done.' }],
-    ['no summary', { status: 'succeeded' }],
+    ['no status', { question: 'Should I push?' }],
     ['a question run with no question', { status: 'needs_input', summary: 'It waits.' }],
     ['an evidence link that is not a URL', { status: 'succeeded', summary: 'Done.', evidence: [{ label: 'Log', url: 'see the log' }] }],
     ['a fact that is not a string', { status: 'succeeded', summary: 'Done.', facts: { traffic: 0 } }],

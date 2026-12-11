@@ -5,7 +5,7 @@ export interface Lease {
   started: RunStarted
   startedAt: Instant
   needsInput: { id: string; at: Instant; text: string; summary: string | null; report: RunReport | null }[]
-  finished: { outcome: string; evidence: string; at: Instant; review: boolean; report: RunReport | null } | null
+  finished: { outcome: string; evidence: string; summary: string | null; at: Instant; review: boolean; report: RunReport | null } | null
   /** When you marked a finished run of a review kind complete. */
   completedAt: Instant | null
   /** The last time the run was seen at work after it finished or asked. */
@@ -53,7 +53,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
       }
       case 'run.finished': {
         const f = p as unknown as RunFinished
-        if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, at: e.at, review: f.review === true, report: f.report ?? null }
+        if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, summary: f.summary ?? f.report?.summary ?? null, at: e.at, review: f.review === true, report: f.report ?? null }
         break
       }
       case 'run.resumed': if (lease) lease.resumedAt = e.at; break
@@ -116,7 +116,7 @@ export function runViews(events: Envelope[]): RunView[] {
       spec: l.started.spec, handle: l.started.handle, runtime: l.started.runtime, started_at: l.startedAt,
       status, status_since: l.unknownSince ?? (status === 'finished' ? restingSince(l) : idle) ?? l.resumedAt ?? l.startedAt, outcome: l.finished?.outcome ?? null,
       question: asked?.text ?? null,
-      summary: asked ? asked.summary : report?.summary ?? null,
+      summary: asked ? asked.summary : l.finished && idle ? l.finished.summary : null,
       evidence: report?.evidence ?? []
     }
   })

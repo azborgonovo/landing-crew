@@ -102,7 +102,7 @@ const REPORT_STATUS = ['succeeded', 'failed', 'needs_input']
 export const checkReport = (v: unknown): string[] => run((r, p, out) => {
   shape({
     status: (s, sp, o) => { if (!REPORT_STATUS.includes(s as string)) o.push(`${sp} must be succeeded, failed or needs_input`) },
-    summary: nonEmpty,
+    summary: optional(nonEmpty),
     question: optional(nonEmpty),
     evidence: optional((e, ep, o) => {
       if (!Array.isArray(e)) return void o.push(`${ep} must be an array`)
