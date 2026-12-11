@@ -48,7 +48,7 @@ export interface Intent {
   caused_by: string | null
   /** Why the intent exists, for people: `pipeline 9 failed: lint`. */
   reason: string
-  /** Facts that change the class of the intent: `raised` when the `autonomy.raise` of its step holds. */
+  /** Facts that change the verdict of the intent: `ask` when the `autonomy.askWhen` of its step holds. */
   facts?: Record<string, boolean>
   /** The value of each path in the `run` of the step, such as `signal.data.env`. Dispatch fills the prompt with them. */
   vars?: Record<string, string>
@@ -58,7 +58,7 @@ export interface Intent {
   card?: { question?: string; cost?: string }
 }
 
-export type VerdictLevel = 'act' | 'act_and_report' | 'propose' | 'wait'
+export type VerdictLevel = 'auto' | 'ask' | 'wait'
 
 /** A trigger on a signal. Its modifiers are a closed list. */
 export interface SignalTrigger {
@@ -102,9 +102,10 @@ export interface Step {
   /** Sorts the steps that share one chained session. */
   order?: number
   autonomy?: {
-    class?: number
-    start?: 'act' | 'act_and_report' | 'propose'
-    raise?: { class: number; where: Where }
+    /** `auto` starts the session, and `ask` opens a decision card first. A step with no start asks. */
+    start?: 'auto' | 'ask'
+    /** A run of an `auto` step asks when these conditions hold. */
+    askWhen?: Where
     /** The most sessions for one target in one UTC day. */
     dailyLimit?: number
   }
@@ -227,7 +228,7 @@ export interface RunStarted {
   url: string | null
   reason: string
   spec: string
-  /** The skill command of each kind, so trust is kept for each (kind, repository, skill). */
+  /** The skill command of each kind. */
   skills: Record<string, string>
   handle: string
   runtime: string

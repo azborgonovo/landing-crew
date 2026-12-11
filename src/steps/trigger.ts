@@ -9,7 +9,7 @@ import { holds, valueAt, type Context } from './match.ts'
 import { asText, fillTemplate, templatePaths } from './template.ts'
 
 /** A step with a run or a class plans intents. Any other step only records and shows its signals. */
-export const plansIntents = (step: Step): boolean => step.run !== undefined || step.autonomy?.class !== undefined
+export const plansIntents = (step: Step): boolean => step.run !== undefined || step.autonomy?.start !== undefined
 
 /** True when the step notifies you at the moment. */
 export const notifies = (step: Step, moment: StepMoment): boolean => step.show?.notify?.includes(moment) ?? false
@@ -131,8 +131,8 @@ export function stepTriggers(steps: Record<string, Step>, delivery: DeliveryConf
 
 function planStep(id: string, step: Step, ids: string[], ctx: Context, causedBy: string | null, model: Model, now: Instant,
   delivery: DeliveryConfig, out: { intents: Intent[]; events: Envelope[] }): void {
-  const raise = step.autonomy?.raise
-  const facts = raise && holds(raise.where, ctx) ? { raised: true } : undefined
+  const askWhen = step.autonomy?.askWhen
+  const facts = askWhen && holds(askWhen, ctx) ? { ask: true } : undefined
   const intent = makeIntent(id, ctx.unit, ctx.change, ids, '', facts, causedBy)
   const filled = (template: string) => fillTemplate(template, { ...valuesOf(template, ctx), url: intent.url ?? '' })
   const reason = filled(step.show?.text ?? step.description ?? id)

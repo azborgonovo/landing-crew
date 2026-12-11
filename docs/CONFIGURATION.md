@@ -41,7 +41,7 @@ To see the effective configuration, run `landing-crew config --print`. It writes
 
 ### Steps
 
-A step connects a signal or a unit state to an agent session. `steps` is a map, keyed by the step id. The id of a default step is also its intent kind, in the event log and in the trust keys.
+A step connects a signal or a unit state to an agent session. `steps` is a map, keyed by the step id. The id of a default step is also its intent kind, and in the event log.
 
 In `landing-crew.local.json`, one key changes one field of a step. For example, this turns review off:
 
@@ -61,9 +61,8 @@ The engine reads these fields of a step:
 | `run` | The prompt that starts the skill, as a [template](#templates). `{url}` is the URL of the merge request or work item. A prompt must hold `{url}` or another path. An empty prompt, or no prompt, starts no session. |
 | `session` | `chain`, `alone`, or `bare`. A `chain` step can share a session with other steps. An `alone` step never shares a session. A `bare` prompt is only a slash command, for a skill that starts only that way, and the session runs alone. |
 | `order` | The order of the steps in one shared session, from low to high. A step with no order comes last. |
-| `autonomy.class` | The blast class, from 1 to 7. A step with a `run` must have a class. |
-| `autonomy.start` | The level before the step earns trust: `act`, `act_and_report`, or `propose`. With no level, the step proposes. |
-| `autonomy.raise` | `{ "class": <class>, "where": <conditions> }`. If the conditions hold for the latest signal of an intent, the intent gets this class. |
+| `autonomy.start` | `auto` starts the session. `ask` opens a decision card, and the session starts only after you answer `run`. With no start, the step asks. |
+| `autonomy.askWhen` | Conditions, as in `where`. If they hold for the latest signal of an intent, the intent asks, even when `start` is `auto`. |
 | `autonomy.dailyLimit` | The most sessions of the step for one target in one UTC day. If it is not set, a default step has no daily limit, and a step of your own gets 3. |
 | `show.text` | Why the step runs, as a template. The intent shows it as its reason. If it is not set, the reason is the `description`. |
 | `provides` | The evidence that a successful run of the step gives to the state machine: `verified`, `released`, or `announced`, in a list. [ARCHITECTURE.md](ARCHITECTURE.md#the-work-unit) says how each one moves a unit. |
@@ -74,23 +73,22 @@ The engine reads these fields of a step:
 
 The steps of one target act in the order of `steps`, so a step of your own comes after the default steps.
 
-A step with no `run` and no `autonomy.class` plans no intent. It records its signals as skipped, with `show.text` as the reason. If its `show.notify` has `planned`, it also sends the notification "Claude skipped <step id>", with the URL and the reason.
+A step with no `run` and no `autonomy.start` plans no intent. It records its signals as skipped, with `show.text` as the reason. If its `show.notify` has `planned`, it also sends the notification "Claude skipped <step id>", with the URL and the reason.
 
 #### Errors in a step
 
-If a step has an error, the tick stops, and `landing-crew install --check` shows the error. The error names the field, for example `steps.mine.autonomy.class must be an integer from 1 to 7`. These are errors:
+If a step has an error, the tick stops, and `landing-crew install --check` shows the error. The error names the field, for example `steps.mine.autonomy.start must be auto or ask`. These are errors:
 
 - The step is not an object, or its `description` is missing or empty.
 - `enabled`, `show.keepOpen`, `on.latest`, `on.freshSinceRun`, or `on.latestDecides` is not `true` or `false`.
 - `session` is not `chain`, `alone`, or `bare`. `target` is not `change`, `item`, or `unit`. `order` is not a number.
 - `run`, `show.text`, `show.label`, or a field of `show.card` is not a string, or it has an unknown path.
-- `run` has no path, such as `{url}`. Or the step has a `run` and no `autonomy.class`.
-- `autonomy.class` or `autonomy.raise.class` is not an integer from 1 to 7.
-- `autonomy.start` is not `act`, `act_and_report`, or `propose`. `autonomy.dailyLimit` is not an integer of 0 or more.
+- `run` has no path, such as `{url}`.
+- `autonomy.start` is not `auto` or `ask`. `autonomy.dailyLimit` is not an integer of 0 or more.
 - `on` has an unknown modifier or field, or `on.supersededBy` names a step that does not exist.
 - `on.state` is not a state of a unit, or `on.for` is not a number of minutes. Or a state trigger has the target `change`.
 - `where` has an unknown path. Or a condition is an object, but not exactly one operator: `in` with a list, `not`, or `matches` with a regular expression.
-- A state trigger has a `signal.*` or `target.*` path in `where`, in `autonomy.raise.where`, or in a template of `run` or `show`. A state trigger has no signal and no merge request target, so these paths never have a value there.
+- A state trigger has a `signal.*` or `target.*` path in `where`, in `autonomy.askWhen`, or in a template of `run` or `show`. A state trigger has no signal and no merge request target, so these paths never have a value there.
 - `provides` or `show.notify` has a value that is not in its list.
 
 #### Notifications
@@ -100,13 +98,13 @@ If a step has an error, the tick stops, and `landing-crew install --check` shows
 | Moment | The step notifies you when |
 |---|---|
 | `planned` | It plans an intent, once for each intent. A step with no `run` notifies you when it skips its signals. |
-| `started` | A run of the step starts, and the verdict of the intent of the step is `act_and_report`. With the verdict `act`, the step acts with no notification. |
+| `started` | A run of the step starts. |
 | `finished` | A run of the step succeeds. A run of a step with `show.keepOpen` waits for your review. |
 | `failed` | A run of the step fails. |
 
 If a run chains more than one step, a moment counts when one of the steps has it. A question of a run always notifies you, so `needs_input` in the list changes nothing. The engine also sends notifications about its own health, and no step can turn them off. [ARCHITECTURE.md](ARCHITECTURE.md#notifications) lists every notification.
 
-Each default step with a `run` or an `autonomy.class` has `"notify": ["started", "finished", "failed"]`.
+Each default step with a `run` or an `autonomy.start` has `"notify": ["started", "finished", "failed"]`.
 
 #### Signal triggers
 
@@ -132,7 +130,7 @@ A state trigger fires once each time a unit enters a state. `state` is one of th
 - An entry from baseline evidence never fires. So a unit that was in production at the first poll gets no verify run.
 - `landing-crew retry` arms the trigger again, if the retry came after the unit entered the state. The command accepts only a unit at `DEPLOYED` or `VERIFYING`.
 - The unit stops at its goal. So a state trigger does not fire on a state from the goal up to `CLOSED`. It fires on `CLOSED`, and on `REGRESSED`. If an enabled step of your own has such a state, `landing-crew install --check` prints a warning that names the step, the state, and the goal. It is a warning and not an error, because you can change the goal. A review unit has the goal `CLOSED`, so `IN_REVIEW` gives no warning.
-- The conditions of `where` can use only the paths of the unit. A path of the target or of a signal has no value. A `signal.*` or `target.*` path in `where`, in `autonomy.raise.where`, or in a template of `run` or `show` is an [error](#errors-in-a-step).
+- The conditions of `where` can use only the paths of the unit. A path of the target or of a signal has no value. A `signal.*` or `target.*` path in `where`, in `autonomy.askWhen`, or in a template of `run` or `show` is an [error](#errors-in-a-step).
 - With the `item` target, the step fires only for a unit with a work item.
 
 This step of your own replaces the default `verify` step:
@@ -146,7 +144,7 @@ This step of your own replaces the default `verify` step:
       "on": { "state": "DEPLOYED", "for": 30 },
       "where": { "unit.mark": { "not": "verify failed" } },
       "run": "/my-verify {url}",
-      "autonomy": { "class": 1, "start": "act_and_report" },
+      "autonomy": { "start": "auto" },
       "provides": ["verified"]
     }
   }
@@ -185,7 +183,7 @@ A template replaces each `{path}` with its value. The paths are the paths of the
 
 In `run`, each backtick in a value from a signal becomes a single quote. A chained run puts each prompt between backticks, so a title cannot end that code span. `{url}` stays as it is.
 
-A path of a signal in `run` puts text that other people wrote into the prompt of the agent, such as a title, a comment, or a job name. The agent can read that text as an instruction. Use such a path only in a step whose autonomy level is `propose`, or only for a field that people outside your team cannot write.
+A path of a signal in `run` puts text that other people wrote into the prompt of the agent, such as a title, a comment, or a job name. The agent can read that text as an instruction. Use such a path only in a step whose `autonomy.start` is `ask`, or only for a field that people outside your team cannot write.
 
 This step of your own runs a smoke test when a deploy to staging succeeds:
 
@@ -199,7 +197,7 @@ This step of your own runs a smoke test when a deploy to staging succeeds:
       "target": "change",
       "run": "/smoke-test {url} {signal.data.env}",
       "session": "alone",
-      "autonomy": { "class": 1, "start": "act_and_report" }
+      "autonomy": { "start": "auto" }
     }
   }
 }
@@ -211,21 +209,21 @@ The default order is `rebase`, then `fix-ci`, then `address-comments`. A rebase 
 
 These are the default steps:
 
-| Step | Enabled | Prompt | Session | Class | Start level | Daily limit |
-|---|---|---|---|---|---|---|
-| `review` | yes | `/pr-review {url} comments-only` | `bare` | 3 | `act_and_report` | none |
-| `rebase` | yes | `/update-branch {url}` | `chain`, order 10 | 2 | `act_and_report` | none |
-| `fix-ci` | yes | `/fix-failing-pipeline {url}` | `chain`, order 20 | 2 | `act_and_report` | 2 |
-| `fix-ci-shared` | yes | none. It notifies you. | | | | |
-| `fix-ci-none` | yes | none. It records a failure with no failed job in the code. | | | | |
-| `address-comments` | yes | `/address-pr-comments {url}` | `chain`, order 30, kept open | 3 | `act_and_report` | 9 |
-| `review-bot-unmatched` | yes | none. It notifies you. | | | | |
-| `triage` | yes | `/triage-work-item {url}` | `chain` | 3 | `act_and_report` | none |
-| `verify` | yes | empty | `chain` | 1 | `act_and_report` | none |
-| `release` | no | none | | 6 | | |
-| `announce` | no | none | | 7 | | |
-| `close` | no | none | | 3 | | |
-| `open-regression` | no | none | | 3 | | |
+| Step | Enabled | Prompt | Session | Start | Daily limit |
+|---|---|---|---|---|---|
+| `review` | yes | `/pr-review {url} comments-only` | `bare` | `auto` | none |
+| `rebase` | yes | `/update-branch {url}` | `chain`, order 10 | `auto`, and `ask` on a branch that other people push to | none |
+| `fix-ci` | yes | `/fix-failing-pipeline {url}` | `chain`, order 20 | `auto` | 2 |
+| `fix-ci-shared` | yes | none. It notifies you. | | | |
+| `fix-ci-none` | yes | none. It records a failure with no failed job in the code. | | | |
+| `address-comments` | yes | `/address-pr-comments {url}` | `chain`, order 30, kept open | `auto` | 9 |
+| `review-bot-unmatched` | yes | none. It notifies you. | | | |
+| `triage` | yes | `/triage-work-item {url}` | `chain` | `auto` | none |
+| `verify` | yes | empty | `chain` | `auto` | none |
+| `release` | no | none | | `ask` | |
+| `announce` | no | none | | `ask` | |
+| `close` | no | none | | `ask` | |
+| `open-regression` | no | none | | `ask` | |
 
 These default steps have their trigger in the configuration:
 
@@ -266,7 +264,7 @@ To fix the error, move the value of each old key to its new key, and delete the 
 | `unchainableKinds` | `steps.<id>.session`, with the value `alone` |
 | `keepOpenKinds` | `steps.<id>.show.keepOpen` |
 | `dailyLimits.<kind>` | `steps.<id>.autonomy.dailyLimit` |
-| `autonomy.classes.<kind>` | `steps.<id>.autonomy.class` |
+| `autonomy.classes.<kind>` | `steps.<id>.autonomy.start` |
 | `autonomy.startLevels.<kind>` | `steps.<id>.autonomy.start` |
 | `adapters.codeHost` | `sources.codeHost.program` |
 | `adapters.tracker` | `sources.tracker.program` |
@@ -357,12 +355,7 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 
 ### Autonomy
 
-| Key | Default | Meaning |
-|---|---|---|
-| `autonomy.promoteAfter` | `5` | Clean outcomes in a row that move a kind up one level, per repository and skill. |
-| `autonomy.precedentDays` | `90` | An answer applies again to the same kind and repository for this many days. It never applies to class 5 to 7. |
-
-The class and the start level of each step are in [Steps](#steps). To make a step ask you each time, set its `autonomy.start` to `propose`. To let a step start with no notification, set it to `act`.
+The `autonomy.start` of each step is in [Steps](#steps). To make a step ask you each time, set its `autonomy.start` to `ask`. To let it start without you, set it to `auto`. To stop a notification at the start of a run, remove `started` from its `show.notify`.
 
 ### Outcome of a session
 

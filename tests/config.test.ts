@@ -26,7 +26,6 @@ const stepMaps = (steps: Record<string, Step>) => {
     unchainableKinds: ids((s) => s.session === 'alone'),
     keepOpenKinds: ids((s) => s.show?.keepOpen === true),
     dailyLimits: map((s) => s.autonomy?.dailyLimit),
-    classes: map((s) => s.autonomy?.class),
     startLevels: map((s) => s.autonomy?.start)
   }
 }
@@ -42,7 +41,6 @@ const modules = (config: Config) => {
     unchainableKinds: dispatch.unchainableKinds,
     keepOpenKinds: dispatch.keepOpenKinds,
     dailyLimits: dispatch.dailyLimits,
-    classes: autonomy.classes,
     startLevels: autonomy.startLevels,
     autonomySkills: autonomy.skills
   }
@@ -62,13 +60,9 @@ const TODAY = {
   unchainableKinds: [] as string[],
   keepOpenKinds: ['address-comments'],
   dailyLimits: { 'fix-ci': 2, 'address-comments': 9 } as Record<string, number>,
-  classes: {
-    review: 3, rebase: 2, 'fix-ci': 2, 'address-comments': 3, triage: 3, verify: 1,
-    release: 6, announce: 7, close: 3, 'open-regression': 3
-  } as Record<string, number>,
   startLevels: {
-    review: 'act_and_report', rebase: 'act_and_report', 'fix-ci': 'act_and_report',
-    'address-comments': 'act_and_report', triage: 'act_and_report', verify: 'act_and_report'
+    review: 'auto', rebase: 'auto', 'fix-ci': 'auto', 'address-comments': 'auto', triage: 'auto', verify: 'auto',
+    release: 'ask', announce: 'ask', close: 'ask', 'open-regression': 'ask'
   } as Record<string, string>
 }
 const todayModules = { ...TODAY, autonomySkills: TODAY.skills }
@@ -136,7 +130,7 @@ describe('Step catalog unit tests', () => {
     ['unchainableKinds', { unchainableKinds: ['rebase'] }, 'steps.<id>.session "alone"'],
     ['keepOpenKinds', { keepOpenKinds: ['fix-ci'] }, 'steps.<id>.show.keepOpen'],
     ['dailyLimits', { dailyLimits: { rebase: 1 } }, 'steps.<id>.autonomy.dailyLimit'],
-    ['autonomy.classes', { autonomy: { classes: { review: 4 } } }, 'steps.<id>.autonomy.class'],
+    ['autonomy.classes', { autonomy: { classes: { review: 4 } } }, 'steps.<id>.autonomy.start'],
     ['autonomy.startLevels', { autonomy: { startLevels: { rebase: 'act' } } }, 'steps.<id>.autonomy.start'],
     ['delivery.verifyAfterMin', { delivery: { verifyAfterMin: 30 } }, 'steps.verify.on.for'],
     ['adapters.codeHost', { adapters: { codeHost: 'my/source.ts' } }, 'sources.codeHost.program'],
@@ -176,16 +170,16 @@ describe('Step catalog unit tests', () => {
 
   test('a step of your own with no daily limit gets 3 sessions for each target in one UTC day', () => {
     const { config } = withLocal({ steps: {
-      mine: { description: 'Mine.', run: '/mine {url}', autonomy: { class: 1 } },
-      limited: { description: 'Limited.', run: '/limited {url}', autonomy: { class: 1, dailyLimit: 5 } },
+      mine: { description: 'Mine.', run: '/mine {url}', autonomy: { start: 'auto' } },
+      limited: { description: 'Limited.', run: '/limited {url}', autonomy: { start: 'auto', dailyLimit: 5 } },
       review: { run: '/my-review {url}' }
     } })
     assert.deepEqual([config.steps.mine!.autonomy, config.steps.limited!.autonomy?.dailyLimit, config.steps.review!.autonomy?.dailyLimit],
-      [{ class: 1, dailyLimit: 3 }, 5, undefined])
+      [{ start: 'auto', dailyLimit: 3 }, 5, undefined])
   })
 
   test('a step prompt with a path of the signal in place of {url} is no configuration error', () => {
-    const { config } = withLocal({ steps: { mine: { description: 'Mine.', run: '/investigate {signal.data.url}', autonomy: { class: 1 } } } })
+    const { config } = withLocal({ steps: { mine: { description: 'Mine.', run: '/investigate {signal.data.url}', autonomy: { start: 'auto' } } } })
     assert.deepEqual(configErrors(config).filter((e) => e.startsWith('steps.')), [])
   })
 
@@ -194,9 +188,9 @@ describe('Step catalog unit tests', () => {
     assert.deepEqual(configErrors(config).filter((e) => e.startsWith('steps.')), ['steps.mine.where has the unknown path signal.size'])
   })
 
-  test('a step with a prompt and no autonomy class is a configuration error', () => {
+  test('a step with a prompt and no autonomy start is no configuration error, because it asks', () => {
     const { config } = withLocal({ steps: { mine: { description: 'Mine.', run: '/mine {url}' } } })
-    assert.deepEqual(configErrors(config).filter((e) => e.startsWith('steps.')), ['steps.mine has a run and no autonomy.class'])
+    assert.deepEqual(configErrors(config).filter((e) => e.startsWith('steps.')), [])
   })
 
   test('the default steps have no configuration error', () => {
@@ -231,7 +225,7 @@ describe('Step catalog unit tests', () => {
     assert.equal(unitGoal(withLocal({ steps: { verify: { run: '/verify {url}' } } }).config), 'VERIFIED')
     assert.equal(unitGoal(withLocal({ steps: { verify: { run: '/verify {url}', enabled: false } } }).config), 'DEPLOYED')
     assert.equal(unitGoal(withLocal({ steps: { verify: { run: '/verify {url}', provides: [] } } }).config), 'DEPLOYED')
-    const myVerify = { description: 'Mine.', run: '/my-verify {url}', autonomy: { class: 1 }, provides: ['verified'] }
+    const myVerify = { description: 'Mine.', run: '/my-verify {url}', autonomy: { start: 'auto' }, provides: ['verified'] }
     assert.equal(unitGoal(withLocal({ steps: { 'my-verify': myVerify } }).config), 'VERIFIED')
     assert.equal(unitGoal(withLocal({ steps: { 'my-verify': { ...myVerify, enabled: false } } }).config), 'DEPLOYED')
   })
@@ -310,7 +304,7 @@ describe('Source unit tests', () => {
   })
 
   test('a state trigger of your own on a state from the goal up to CLOSED gives a warning, because the unit stops at its goal', () => {
-    const on = (state: string) => ({ description: 'Mine.', on: { state }, target: 'unit', run: '/x {url}', autonomy: { class: 1 } })
+    const on = (state: string) => ({ description: 'Mine.', on: { state }, target: 'unit', run: '/x {url}', autonomy: { start: 'auto' } })
     const warnings = (local: unknown) => configWarnings(withLocal(local).config)
     const deployedGoal = { goal: 'DEPLOYED' }
     assert.deepEqual(warnings({ delivery: deployedGoal, steps: { mine: on('VERIFIED') } }),
@@ -322,7 +316,7 @@ describe('Source unit tests', () => {
   })
 
   test('a state trigger of your own on IN_REVIEW gives no warning, because a review unit has the goal CLOSED', () => {
-    const mine = { description: 'Mine.', on: { state: 'IN_REVIEW' }, target: 'unit', run: '/x {url}', autonomy: { class: 1 } }
+    const mine = { description: 'Mine.', on: { state: 'IN_REVIEW' }, target: 'unit', run: '/x {url}', autonomy: { start: 'auto' } }
     assert.deepEqual(configWarnings(withLocal({ delivery: { goal: 'IN_REVIEW' }, steps: { mine } }).config), [])
   })
 

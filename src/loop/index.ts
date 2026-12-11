@@ -80,7 +80,6 @@ async function runSteps(engine: Engine, options: TickOptions): Promise<TickResul
   }
 
   const judged = judge(intents, events, now, engine.autonomy, { planned: !options.followOnly })
-  judged.warnings.forEach(log)
   add(judged.events)
   store.publish(SESSION_SCOPE_FILE, { workspaces: engine.sessionScope })
 

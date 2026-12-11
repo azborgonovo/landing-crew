@@ -16,7 +16,7 @@ function intent(kind: string, over: Partial<Intent> = {}): Intent {
   }
 }
 
-const act = (intents: Intent[], level: Verdict['level'] = 'act_and_report'): Verdict[] =>
+const act = (intents: Intent[], level: Verdict['level'] = 'auto'): Verdict[] =>
   intents.map((i) => ({ intent_id: i.id, level }))
 
 async function run(o: {
@@ -172,9 +172,9 @@ describe('Dispatch unit tests', () => {
     assert.match(r.logs[0]!, /No skill command for the intent kind teleport/)
   })
 
-  test('propose_verdict_starts_nothing', async () => {
+  test('ask_verdict_starts_nothing', async () => {
     const i = intent('rebase')
-    const r = await run({ intents: [i], verdicts: act([i], 'propose') })
+    const r = await run({ intents: [i], verdicts: act([i], 'ask') })
     assert.equal(r.runtime!.ops('start').length, 0)
   })
 
@@ -437,15 +437,14 @@ describe('Notifications of a run', () => {
     assert.deepEqual(r.types, ['run.finished', 'notice.requested'])
   })
 
-  test('a run notifies you at its start when a step of the run lists started and the verdict is act_and_report', async () => {
-    const started = async (notify: StepMoment[], level: Verdict['level']) => {
+  test('a run notifies you at its start when a step of the run lists started', async () => {
+    const started = async (notify: StepMoment[]) => {
       const i = intent('rebase')
-      const r = await run({ intents: [i], verdicts: act([i], level), config: { steps: stepsWith({ rebase: { show: { notify } } }) } })
+      const r = await run({ intents: [i], verdicts: act([i]), config: { steps: stepsWith({ rebase: { show: { notify } } }) } })
       return r.out.filter((e) => e.type === 'notice.requested').map((e) => (e.payload as { title: string }).title)
     }
-    assert.deepEqual(await started(['started'], 'act_and_report'), ['Claude rebase started'])
-    assert.deepEqual(await started(['finished', 'failed'], 'act_and_report'), [])
-    assert.deepEqual(await started(['started'], 'act'), [])
+    assert.deepEqual(await started(['started']), ['Claude rebase started'])
+    assert.deepEqual(await started(['finished', 'failed']), [])
   })
 
   test('a step cannot turn off the notification of a question', async () => {

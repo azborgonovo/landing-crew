@@ -15,7 +15,7 @@ export const defaults = {
       where: { 'unit.role': 'reviewer', 'target.open': true, 'signal.caused': { in: [true, false] } },
       target: 'change',
       run: '/pr-review {url} comments-only', session: 'bare',
-      autonomy: { class: 3, start: 'act_and_report' },
+      autonomy: { start: 'auto' },
       show: { text: 'review requested', notify: ['started', 'finished', 'failed'] }
     },
     rebase: {
@@ -25,9 +25,11 @@ export const defaults = {
       where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.caused': { in: [true, false] } },
       target: 'change',
       run: '/update-branch {url}', session: 'chain', order: 10,
-      // A rebase of a branch that other people push to rewrites shared history.
-      autonomy: { class: 2, start: 'act_and_report', raise: { class: 4, where: { 'signal.data.shared': true } } },
-      show: { text: 'needs rebase at {signal.data.sha}', notify: ['started', 'finished', 'failed'] }
+      autonomy: { start: 'auto', askWhen: { 'signal.data.shared': true } },
+      show: {
+        text: 'needs rebase at {signal.data.sha}', notify: ['started', 'finished', 'failed'],
+        card: { cost: 'rewritten history on a branch that other people push to' }
+      }
     },
     'fix-ci': {
       description: 'When the pipeline of your open MR fails in its own code, fix it.',
@@ -37,7 +39,7 @@ export const defaults = {
       where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.data.cause': 'own', 'signal.caused': { in: [true, false] } },
       target: 'change',
       run: '/fix-failing-pipeline {url}', session: 'chain', order: 20,
-      autonomy: { class: 2, start: 'act_and_report', dailyLimit: 2 },
+      autonomy: { start: 'auto', dailyLimit: 2 },
       show: { text: 'pipeline {signal.data.pipeline} failed: {signal.data.failed_jobs}', notify: ['started', 'finished', 'failed'] }
     },
     'fix-ci-shared': {
@@ -71,7 +73,7 @@ export const defaults = {
       where: { 'unit.role': { not: 'reviewer' }, 'target.mine': true, 'target.open': true, 'signal.data.threads': { not: 0 } },
       target: 'change',
       run: '/address-pr-comments {url}', session: 'chain', order: 30,
-      autonomy: { class: 3, start: 'act_and_report', dailyLimit: 9 },
+      autonomy: { start: 'auto', dailyLimit: 9 },
       show: { text: '{signal.data.threads} unresolved threads', keepOpen: true, notify: ['started', 'finished', 'failed'] }
     },
     triage: {
@@ -81,7 +83,7 @@ export const defaults = {
       where: { 'signal.data.triaged': false, 'unit.role': { not: 'reviewer' }, 'signal.caused': { in: [true, false] } },
       target: 'item',
       run: '/triage-work-item {url}', session: 'chain',
-      autonomy: { class: 3, start: 'act_and_report' },
+      autonomy: { start: 'auto' },
       show: { text: 'matched the triage query', notify: ['started', 'finished', 'failed'] }
     },
     verify: {
@@ -92,7 +94,7 @@ export const defaults = {
       where: { 'unit.mark': { not: 'verify failed' } },
       target: 'unit',
       run: '', session: 'chain',
-      autonomy: { class: 1, start: 'act_and_report' },
+      autonomy: { start: 'auto' },
       show: { notify: ['started', 'finished', 'failed'] },
       provides: ['verified']
     },
@@ -101,8 +103,8 @@ export const defaults = {
       enabled: false,
       on: { state: 'VERIFIED' },
       target: 'unit',
-      autonomy: { class: 6 },
-      show: { notify: ['started', 'finished', 'failed'] },
+      autonomy: { start: 'ask' },
+      show: { notify: ['started', 'finished', 'failed'], card: { cost: 'a change in production' } },
       provides: ['released']
     },
     announce: {
@@ -110,8 +112,8 @@ export const defaults = {
       enabled: false,
       on: { state: 'RELEASED' },
       target: 'unit',
-      autonomy: { class: 7 },
-      show: { notify: ['started', 'finished', 'failed'] },
+      autonomy: { start: 'ask' },
+      show: { notify: ['started', 'finished', 'failed'], card: { cost: 'a message to people' } },
       provides: ['announced']
     },
     close: {
@@ -120,16 +122,16 @@ export const defaults = {
       on: { state: 'CLOSED' },
       where: { 'unit.role': 'author' },
       target: 'item',
-      autonomy: { class: 3 },
-      show: { notify: ['started', 'finished', 'failed'] }
+      autonomy: { start: 'ask' },
+      show: { notify: ['started', 'finished', 'failed'], card: { cost: 'public text that other people read' } }
     },
     'open-regression': {
       description: 'When a unit regresses or its change is reverted, act on the regression.',
       enabled: false,
       on: { state: 'REGRESSED' },
       target: 'unit',
-      autonomy: { class: 3 },
-      show: { notify: ['started', 'finished', 'failed'] }
+      autonomy: { start: 'ask' },
+      show: { notify: ['started', 'finished', 'failed'], card: { cost: 'public text that other people read' } }
     }
   } as Record<string, Step>,
 
@@ -198,13 +200,6 @@ export const defaults = {
     watchWindowMin: 10080,
     /** True when a Flags adapter reports feature flags. Without it, a verified unit counts as released. */
     flags: false
-  },
-
-  autonomy: {
-    /** Clean outcomes in a row that move a (kind, repository, skill) up one level. */
-    promoteAfter: 5,
-    /** An answer applies again to the same kind and repository for this many days, never to class 5 to 7. */
-    precedentDays: 90
   },
 
   /** How the runtime tells a finished session from one that waits for you. */

@@ -27,7 +27,7 @@ You spend your time on the work with the most impact, and the agents do the deli
 
 - **One loop for the full delivery.** From the work item to production.
 - **Skills do the work.** You choose the skill for each step.
-- **Trust that you give step by step.** Risky steps always wait for you.
+- **You choose what waits for you.** Each step starts by itself or asks you first.
 - **Your work comes first.** No session starts on a branch with your uncommitted work.
 - **A panel in Orca.** See each agent at work, and open its session, MR, or work item.
 
@@ -93,7 +93,7 @@ Each capability is a step in the configuration. You can change the skill of a st
 
 ### You stay in control
 
-Each step has a blast class from 1 to 7, which tells how far a mistake reaches. A step of class 5 or higher always waits for your answer in the panel. A step of a lower class earns trust after clean outcomes. Your Claude Code permission rules and hooks apply to each session. [Limit what an agent can do](docs/OPERATIONS.md#limit-what-an-agent-can-do) tells how.
+Each step starts by itself (`auto`) or asks you first (`ask`). A step that asks waits for your answer in the panel. The release and announce steps ask by default, and so does a rebase of a branch that other people push to. Your Claude Code permission rules and hooks apply to each session. [Limit what an agent can do](docs/OPERATIONS.md#limit-what-an-agent-can-do) tells how.
 
 ## Commands
 

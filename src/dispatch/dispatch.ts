@@ -305,7 +305,7 @@ class Runs {
   async startNewRuns(): Promise<void> {
     const runtime = this.input.runtime
     const verdict = new Map(this.input.verdicts.map((v) => [v.intent_id, v]))
-    const acting = this.input.intents.filter((i) => ['act', 'act_and_report'].includes(verdict.get(i.id)?.level ?? ''))
+    const acting = this.input.intents.filter((i) => verdict.get(i.id)?.level === 'auto')
     const busy = busyBranches(this.input.events)
     const units = new Map<string, Intent[]>()
     for (const i of acting) units.set(i.unit, [...(units.get(i.unit) ?? []), i])
@@ -359,7 +359,6 @@ class Runs {
         ? join(this.c.reportDir, `${lease}.json`) : null
       const command = specFor(kinds, url, this.c, chosen)
       const spec = reportPath ? `${command}\n\n${reportRequest(reportPath)}` : command
-      const report = chosen.some((i) => verdict.get(i.id)?.level === 'act_and_report')
       let handle: string
       try {
         handle = (await runtime.start({ spec, workdir: this.c.workdir, title: `${kinds.at(-1)} ${url}`, ...(reportPath ? { report_path: reportPath } : {}) })).handle
@@ -372,15 +371,15 @@ class Runs {
         if (err instanceof AdapterError && err.kind === 'unavailable') return
         continue
       }
-      const payload: RunStarted & { report: boolean } = {
+      const payload: RunStarted = {
         lease, unit, kinds, intents: chosen.map((i) => i.id), signals: chosen.flatMap((i) => i.signals),
         repo, url, reason: chosen.map((i) => i.reason).filter(Boolean).join('; '), spec,
-        skills: Object.fromEntries(kinds.map((k) => [k, runOf(k, this.c)])), handle, runtime: this.c.runtimeName, report,
+        skills: Object.fromEntries(kinds.map((k) => [k, runOf(k, this.c)])), handle, runtime: this.c.runtimeName,
         label: kinds.map((k) => chosen.find((i) => i.kind === k)?.label ?? k).join(' + ')
       }
       this.out.push(envelope('run.started', this.now, [...new Set([...chosen.flatMap((i) => i.refs), `lease:${lease}`])], payload))
       this.input.log(`Started ${kinds.join(', ')} for ${url}`)
-      const tell = chosen.some((i) => verdict.get(i.id)?.level === 'act_and_report' && kindNotifies(i.kind, 'started', this.c))
+      const tell = chosen.some((i) => kindNotifies(i.kind, 'started', this.c))
       if (tell) this.say(`Claude ${kinds.at(-1)} started`, url)
       running += 1
       if (repo) startedRepos.add(repo)

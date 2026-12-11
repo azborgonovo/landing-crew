@@ -24,11 +24,10 @@ const MODIFIERS = ['signal', 'latest', 'freshSinceRun', 'supersededBy', 'latestD
 const FLAGS = ['latest', 'freshSinceRun', 'latestDecides']
 const TARGETS = ['change', 'item', 'unit']
 const SESSIONS = ['chain', 'alone', 'bare']
-const LEVELS = ['act', 'act_and_report', 'propose']
+const LEVELS = ['auto', 'ask']
 const MOMENTS: string[] = ['planned', 'started', 'needs_input', 'finished', 'failed']
 
 const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string')
-const isClass = (v: unknown): boolean => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 7
 /** A state trigger has no signal and no change target, so these paths never have a value there. */
 const notInState = (path: string): boolean => path.startsWith('signal.') || path.startsWith('target.')
 
@@ -55,11 +54,9 @@ function triggerErrors(on: unknown, key: string, ids: string[]): string[] {
 
 function autonomyErrors(autonomy: Step['autonomy'], key: string): string[] {
   const errors: string[] = []
-  if (autonomy?.class !== undefined && !isClass(autonomy.class)) errors.push(`${key}.class must be an integer from 1 to 7`)
-  if (autonomy?.start !== undefined && !LEVELS.includes(autonomy.start)) errors.push(`${key}.start must be act, act_and_report or propose`)
+  if (autonomy?.start !== undefined && !LEVELS.includes(autonomy.start)) errors.push(`${key}.start must be auto or ask`)
   const limit = autonomy?.dailyLimit
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 0)) errors.push(`${key}.dailyLimit must be an integer of 0 or more`)
-  if (isObject(autonomy?.raise) && !isClass(autonomy.raise.class)) errors.push(`${key}.raise.class must be an integer from 1 to 7`)
   return errors
 }
 
@@ -82,11 +79,7 @@ export function stepErrors(steps: Record<string, Step>): string[] {
     const whereChecks = (where: unknown, field: string) =>
       [...whereErrors(where, `${key}.${field}`), ...(isObject(where) ? stateTriggerPaths(Object.keys(where), field) : [])]
     if (step.where !== undefined) errors.push(...whereChecks(step.where, 'where'))
-    const raise = step.autonomy?.raise
-    if (raise !== undefined) {
-      if (!isObject(raise)) errors.push(`${key}.autonomy.raise must be an object`)
-      else errors.push(...whereChecks(raise.where, 'autonomy.raise.where'))
-    }
+    if (step.autonomy?.askWhen !== undefined) errors.push(...whereChecks(step.autonomy.askWhen, 'autonomy.askWhen'))
     if (step.target !== undefined && !TARGETS.includes(step.target)) errors.push(`${key}.target must be change, item or unit`)
     else if (step.target === 'change' && stateTrigger(step)) errors.push(`${key}.target of a state trigger must be item or unit`)
     if (step.session !== undefined && !SESSIONS.includes(step.session)) errors.push(`${key}.session must be chain, alone or bare`)

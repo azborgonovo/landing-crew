@@ -1,6 +1,6 @@
 # 0002: One model of sources and steps
 
-Status: accepted
+Status: accepted. [0003](0003-auto-or-ask-in-place-of-trust.md) replaces its blast classes, trust, precedent and guard.
 
 ## Context
 
@@ -158,7 +158,7 @@ The table gives the trigger of each default step. The exact conditions are in `s
       "target": "change",
       "run": "/smoke-test {url}",
       "session": "alone",
-      "autonomy": { "class": 1, "start": "act_and_report" },
+      "autonomy": { "start": "auto" },
       "show": { "label": "Staging smoke test", "notify": ["failed"] }
     },
     "investigate-alert": {
@@ -169,7 +169,7 @@ The table gives the trigger of each default step. The exact conditions are in `s
       "target": "unit",
       "run": "/investigate {signal.data.url}",
       "session": "alone",
-      "autonomy": { "class": 1, "start": "propose", "dailyLimit": 2 },
+      "autonomy": { "start": "ask", "dailyLimit": 2 },
       "show": { "label": "Alert: {signal.data.title}", "notify": ["planned", "finished"] }
     }
   }
@@ -258,6 +258,7 @@ The work followed the nine steps of the migration. This section lists where the 
 - The table of the default steps: the conditions of `verify`, `close`, `fix-ci-shared` and `review-bot-unmatched`, the trigger of `address-comments`, the row of `fix-ci-none`, and the place of the exact conditions.
 - The options considered: the structured agent status of Orca.
 - The migration: steps 3 and 5, for the class of a shared rebase and the parity test.
+- The example of your own configuration: the `autonomy` of each step, in the shape of [0003](0003-auto-or-ask-in-place-of-trust.md).
 
 ## Consequences
 

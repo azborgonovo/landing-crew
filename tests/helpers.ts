@@ -42,9 +42,7 @@ export const stepsWith = (patch: Record<string, Partial<Step>>, base: Record<str
 export const lateStepsOn = stepsWith({ release: { enabled: true }, announce: { enabled: true }, close: { enabled: true }, 'open-regression': { enabled: true } })
 
 export const policy = (over: Partial<AutonomyPolicy> = {}): AutonomyPolicy => ({
-  steps: stepsWith({ merge: { description: 'A class 5 kind.', autonomy: { class: 5 } } }),
-  promoteAfter: 3,
-  precedentDays: 90,
+  steps: stepsWith({ merge: { description: 'A step that asks first.', autonomy: { start: 'ask' } } }),
   decisionExpiryMin: 60,
   ...over
 })

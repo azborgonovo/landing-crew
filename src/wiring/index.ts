@@ -80,8 +80,6 @@ export function buildEngine(loaded: Config, dir: string): Engine {
     steps: config.steps,
     autonomy: {
       steps: config.steps,
-      promoteAfter: config.autonomy.promoteAfter,
-      precedentDays: config.autonomy.precedentDays,
       decisionExpiryMin: config.decisionExpiryMin,
     },
     sessionScope: [expandHome(config.automationsWorktree)],

@@ -40,7 +40,7 @@ A clock runs `landing-crew tick` every 5 minutes. Each tick does the same work:
 4. It gives each step a verdict: start at once, or wait for your answer.
 5. It starts an agent session for each approved step, and follows the open sessions.
 
-A unit has at most one session at a time. A risky step always waits for you. A step with a lower risk earns trust after clean outcomes. [The work unit](ARCHITECTURE.md#the-work-unit) and [One tick](ARCHITECTURE.md#one-tick) give the details.
+A unit has at most one session at a time. A step set to ask waits for your answer. A step set to auto starts by itself. [The work unit](ARCHITECTURE.md#the-work-unit) and [One tick](ARCHITECTURE.md#one-tick) give the details.
 
 ## 2. The configuration file
 
@@ -58,7 +58,7 @@ A step answers four questions:
 | When does it start? | `on` | The signal `pipeline.failed`, or the state `DEPLOYED`. |
 | For which changes? | `where` | Only the repositories of your group. |
 | What does the agent do? | `run` | The skill `/fix-failing-pipeline {url}`. |
-| How much risk is it? | `autonomy` | Class 1 stays on your machine. Class 7 reaches other people. |
+| Does it wait for you? | `autonomy` | `auto` starts by itself. `ask` waits for your answer. |
 
 Each capability of landing-crew is a step. You can change a default step, turn it off, or add a step of your own. [Steps](CONFIGURATION.md#steps) gives every field.
 

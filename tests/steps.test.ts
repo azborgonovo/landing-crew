@@ -57,7 +57,7 @@ const alertStep: Step = {
   target: 'unit',
   run: '/investigate {signal.data.url}',
   session: 'alone',
-  autonomy: { class: 1, start: 'propose' },
+  autonomy: { start: 'ask' },
   show: { text: 'alert {signal.data.title}' }
 }
 const ALERT = 'alert:alerts.example/1'
@@ -188,11 +188,11 @@ describe('Steps behavior tests', () => {
     assert.equal(skip.id, stableId('skip', c.ref, 'ci-1'))
   })
 
-  test('a step with a raise marks its intent when the raise holds', () => {
-    const raised = { ...alertStep, autonomy: { class: 1, start: 'propose' as const, raise: { class: 5, where: { 'signal.data.severity': 'critical' } } } }
-    const steps = { 'investigate-alert': raised }
+  test('a step with askWhen marks its intent when the conditions hold', () => {
+    const asking = { ...alertStep, autonomy: { start: 'auto' as const, askWhen: { 'signal.data.severity': 'critical' } } }
+    const steps = { 'investigate-alert': asking }
     assert.equal(planWith([alert({})], steps).intents[0]!.facts, undefined)
-    assert.deepEqual(planWith([alert({ severity: 'critical' })], steps).intents[0]!.facts, { raised: true })
+    assert.deepEqual(planWith([alert({ severity: 'critical' })], steps).intents[0]!.facts, { ask: true })
   })
 
   describe('the change target', () => {
@@ -200,7 +200,7 @@ describe('Steps behavior tests', () => {
     const smoke: Step = {
       description: 'When a deploy to staging succeeds, run the smoke test.',
       on: { signal: 'deploy.succeeded' }, where: { 'signal.data.env': 'staging', 'target.mine': true }, target: 'change',
-      run: '/smoke-test {url} {signal.data.env}', session: 'alone', autonomy: { class: 1, start: 'act_and_report' }
+      run: '/smoke-test {url} {signal.data.env}', session: 'alone', autonomy: { start: 'auto' }
     }
     const staging = (id: string, min: number) =>
       recv('deploy.succeeded', { change: c, env: 'staging', sha: 'd1' }, { id, received: at(min), refs: [c.ref, 'deploy:staging@d1'] })
@@ -241,7 +241,7 @@ describe('Steps behavior tests', () => {
       const decides: Step = {
         description: 'When the latest deploy went to staging, smoke-test every pending deploy.',
         on: { signal: 'deploy.succeeded', latestDecides: true }, where: { 'signal.data.env': 'staging', 'target.mine': true }, target: 'change',
-        run: '/smoke-test {url}', autonomy: { class: 1 }
+        run: '/smoke-test {url}', autonomy: { start: 'auto' }
       }
       const prod = (id: string, min: number) => recv('deploy.succeeded', { change: c, env: 'production', sha: 'd2' }, { id, received: at(min), refs: [c.ref] })
 
@@ -283,7 +283,7 @@ describe('State triggers', () => {
   const myVerify: Step = {
     description: 'When my change is in production, run my own check.',
     on: { state: 'DEPLOYED', for: 30 }, target: 'unit',
-    run: '/my-verify {url}', autonomy: { class: 1, start: 'act_and_report' }, provides: ['verified']
+    run: '/my-verify {url}', autonomy: { start: 'auto' }, provides: ['verified']
   }
   const steps = stepsWith({ verify: { enabled: false }, 'my-verify': myVerify })
   const delivery = deliveryConfig({ goal: 'VERIFIED', enabledKinds: enabledKinds(steps), provides: { 'my-verify': ['verified'] } })
@@ -308,7 +308,7 @@ describe('State triggers', () => {
   })
 
   test('an entry from baseline evidence never fires, and a later entry does', () => {
-    const regression: Step = { description: 'Act on a regression.', on: { state: 'REGRESSED' }, run: '/regression {url}', autonomy: { class: 3 } }
+    const regression: Step = { description: 'Act on a regression.', on: { state: 'REGRESSED' }, run: '/regression {url}', autonomy: { start: 'auto' } }
     const regressed = (id: string, min: number, baseline = false) =>
       recv('regression.detected', { fingerprint: id }, { id, refs: [unit], received: at(min), baseline })
     const old = [...inProd, regressed('reg-1', 3, true)]
@@ -337,14 +337,14 @@ describe('The default signal steps', () => {
     assert.deepEqual(planScenario('a work item that is triaged', { triage: { where: { 'signal.data.triaged': true } } }).intents.map((i) => i.kind), ['triage'])
   })
 
-  test('rebase plans from its trigger and conditions, and a shared branch raises its class', () => {
+  test('rebase plans from its trigger and conditions, and a shared branch asks first', () => {
     const name = 'a rebase and a failed pipeline at once'
     assert.deepEqual(planScenario(name, {}).intents.map((i) => [i.kind, i.reason, i.facts]), [['rebase', 'needs rebase at abc1234', undefined]])
     const comment = 'a rebase, a comment and its pipeline'
     assert.deepEqual(planScenario(comment, {}).intents.map((i) => i.kind), ['rebase', 'address-comments'])
     assert.deepEqual(planScenario(comment, { rebase: { where: { 'target.mine': false } } }).intents.map((i) => i.kind), ['address-comments'])
     const shared = planScenario('every signal step on one item at once', {}).intents.find((i) => i.kind === 'rebase')!
-    assert.deepEqual(shared.facts, { raised: true })
+    assert.deepEqual(shared.facts, { ask: true })
   })
 
   test('fix-ci plans from its trigger and conditions, and a planned rebase replaces it', () => {
@@ -490,23 +490,20 @@ describe('Steps contract tests', () => {
     ])
   })
 
-  test('an autonomy class, start level or daily limit out of its range is an error', () => {
+  test('an autonomy start or daily limit out of its range is an error', () => {
     const steps = {
-      text: { description: 'x', autonomy: { class: '1', start: 'always', dailyLimit: 'two' } },
-      range: { description: 'x', autonomy: { class: 8, dailyLimit: -1, raise: { class: 0, where: {} } } },
-      part: { description: 'x', autonomy: { class: 2.5, dailyLimit: null, raise: { where: {} } } },
-      edges: { description: 'x', autonomy: { class: 7, dailyLimit: 0, raise: { class: 1, where: {} } } }
+      text: { description: 'x', autonomy: { start: 'always', dailyLimit: 'two' } },
+      range: { description: 'x', autonomy: { start: 'act', dailyLimit: -1 } },
+      part: { description: 'x', autonomy: { dailyLimit: null, askWhen: 'shared' } },
+      edges: { description: 'x', autonomy: { start: 'ask', dailyLimit: 0, askWhen: {} } }
     } as unknown as Record<string, Step>
     assert.deepEqual(stepErrors(steps), [
-      'steps.text.autonomy.class must be an integer from 1 to 7',
-      'steps.text.autonomy.start must be act, act_and_report or propose',
+      'steps.text.autonomy.start must be auto or ask',
       'steps.text.autonomy.dailyLimit must be an integer of 0 or more',
-      'steps.range.autonomy.class must be an integer from 1 to 7',
+      'steps.range.autonomy.start must be auto or ask',
       'steps.range.autonomy.dailyLimit must be an integer of 0 or more',
-      'steps.range.autonomy.raise.class must be an integer from 1 to 7',
-      'steps.part.autonomy.class must be an integer from 1 to 7',
-      'steps.part.autonomy.dailyLimit must be an integer of 0 or more',
-      'steps.part.autonomy.raise.class must be an integer from 1 to 7'
+      'steps.part.autonomy.askWhen must be an object',
+      'steps.part.autonomy.dailyLimit must be an integer of 0 or more'
     ])
   })
 
@@ -545,12 +542,12 @@ describe('Steps contract tests', () => {
   test('a path of a signal in a state trigger is an error, because it never has a value there', () => {
     const bad = {
       description: 'x', on: { state: 'DEPLOYED' }, where: { 'signal.data.env': 'prod', 'unit.role': 'author' },
-      run: '/x {url} {signal.kind}', autonomy: { class: 1, raise: { class: 2, where: { 'signal.caused': true } } },
+      run: '/x {url} {signal.kind}', autonomy: { start: 'auto', askWhen: { 'signal.caused': true } },
       show: { text: 'at {signal.data.sha}', label: '{unit.state}' }
     } as unknown as Step
     assert.deepEqual(stepErrors({ bad }), [
       'steps.bad.where has the path signal.data.env, which a state trigger does not have',
-      'steps.bad.autonomy.raise.where has the path signal.caused, which a state trigger does not have',
+      'steps.bad.autonomy.askWhen has the path signal.caused, which a state trigger does not have',
       'steps.bad.run has the path {signal.kind}, which a state trigger does not have',
       'steps.bad.show.text has the path {signal.data.sha}, which a state trigger does not have'
     ])
@@ -559,12 +556,12 @@ describe('Steps contract tests', () => {
   test('a path of a target in a state trigger is an error, because it never has a value there', () => {
     const bad = {
       description: 'x', on: { state: 'DEPLOYED' }, where: { 'target.mine': true, 'unit.role': 'author' },
-      run: '/x {url}', autonomy: { class: 1, raise: { class: 2, where: { 'target.open': true } } },
+      run: '/x {url}', autonomy: { start: 'auto', askWhen: { 'target.open': true } },
       show: { text: 'in {target.repo}' }
     } as unknown as Step
     assert.deepEqual(stepErrors({ bad }), [
       'steps.bad.where has the path target.mine, which a state trigger does not have',
-      'steps.bad.autonomy.raise.where has the path target.open, which a state trigger does not have',
+      'steps.bad.autonomy.askWhen has the path target.open, which a state trigger does not have',
       'steps.bad.show.text has the path {target.repo}, which a state trigger does not have'
     ])
   })

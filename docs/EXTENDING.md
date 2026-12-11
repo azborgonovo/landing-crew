@@ -26,8 +26,6 @@ The `run` of a step is the prompt that starts the agent session. To use your own
 
 A skill that needs you must ask in its session, and end its turn. landing-crew reads the question from the end of the terminal, so end the skill with a clear question.
 
-A new `run` starts with no trust. The step proposes, or acts at its `autonomy.start` level, until it earns trust again.
-
 ## Turn a step off
 
 Set `enabled` to `false`:
@@ -45,7 +43,7 @@ A step connects a signal, or a state of a work unit, to an agent session.
 1. Run `landing-crew config --print`. Find a default step that is close to what you need.
 2. Copy it under `steps` in `landing-crew.local.json`, with a new id.
 3. Change its trigger `on`, its conditions `where`, and its prompt `run`.
-4. Set `autonomy.class` from 1 to 7. Class 1 stays on your machine. Class 7 reaches other people. A step of class 5 or higher always waits for your answer.
+4. Set `autonomy.start` to `auto` or `ask`. A step with no start asks you first.
 5. Run `landing-crew install --check`.
 
 This step asks you, then investigates each high alert on a service of your group. The `alert.fired` signal comes from the source in [Add a source](#add-a-source).
@@ -63,7 +61,7 @@ This step asks you, then investigates each high alert on a service of your group
       "target": "unit",
       "run": "/investigate {signal.data.url}",
       "session": "alone",
-      "autonomy": { "class": 1, "start": "propose" },
+      "autonomy": { "start": "ask" },
       "show": { "label": "Alert: {signal.data.title}", "notify": ["planned", "finished", "failed"] }
     }
   }

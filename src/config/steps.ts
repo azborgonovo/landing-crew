@@ -37,7 +37,7 @@ const OLD_KEYS: Record<string, string> = {
   unchainableKinds: 'steps.<id>.session "alone"',
   keepOpenKinds: 'steps.<id>.show.keepOpen',
   dailyLimits: 'steps.<id>.autonomy.dailyLimit',
-  'autonomy.classes': 'steps.<id>.autonomy.class',
+  'autonomy.classes': 'steps.<id>.autonomy.start',
   'autonomy.startLevels': 'steps.<id>.autonomy.start',
   'delivery.verifyAfterMin': 'steps.verify.on.for',
   'adapters.codeHost': 'sources.codeHost.program',

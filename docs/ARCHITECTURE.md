@@ -20,7 +20,7 @@ Each module is a folder in `src/`. A module imports another module only through 
 | Intake | `src/intake/` | Polls the sources, refuses bad answers, drops duplicates, and marks the signals that a run caused. |
 | Delivery | `src/delivery/` | Builds each work unit from the events, and finds its state and the evidence of the state. |
 | Steps | `src/steps/` | Plans the intents of the signal triggers and the state triggers of the steps. It reads the units of Delivery. Delivery does not read it. |
-| Autonomy | `src/autonomy/` | Gives each intent a verdict: act, act and report, propose, or wait. It opens decision cards. |
+| Autonomy | `src/autonomy/` | Gives each intent a verdict: auto, ask, or wait. It opens decision cards. |
 | Dispatch | `src/dispatch/` | Starts a run for each approved intent through the runtime adapter, and follows each open run until it closes. |
 | Reconcile loop | `src/loop/` | Runs one tick: the lock, then Intake, the planner, Autonomy, and Dispatch, in that order. |
 | Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, pause, and stop. |
@@ -69,7 +69,7 @@ Only one process writes at a time. A writer takes the lock file `state/engine.lo
 2. Intake polls each enabled source with its last cursor. It adds a `signal.received` event for each new signal.
 3. The planner reads all events. Delivery finds the state of each unit. The step evaluator plans the intents of the signal triggers, then of the state triggers.
 4. Autonomy gives each intent a verdict, opens and closes decision cards. The loop writes `state/session-scope.json`.
-5. Dispatch sends each answer to its run, and follows each open run. Then it starts a run for each intent with the verdict act or act and report.
+5. Dispatch sends each answer to its run, and follows each open run. Then it starts a run for each intent with the verdict auto.
 6. The loop saves the projections and the time of the tick, and sends the notifications.
 
 A step that fails stops the tick. The events of the earlier steps stay in the log, and the next tick goes on from them.
@@ -131,7 +131,7 @@ The step evaluator in `src/steps/` plans the intents of each step with an `on`. 
 - A signal that a run caused does not trigger a step, unless the `where` of the step names `signal.caused`.
 - Each step uses a signal once. Two steps can match the same signal, and each one plans its own intent.
 - All pending signals of one step on one target fold into one intent.
-- A step with no `run` and no `autonomy.class` plans no intent. It records its signals as skipped. If its `show.notify` has `planned`, it also sends a notification.
+- A step with no `run` and no `autonomy.start` plans no intent. It records its signals as skipped. If its `show.notify` has `planned`, it also sends a notification.
 
 The targets of a unit are each of its merge requests, then its work item, then the unit itself. A unit with the role `signal` has only the unit target.
 
@@ -161,14 +161,14 @@ A started run uses its signals for each kind of the run. A skipped intent uses i
 
 ## Autonomy
 
-Autonomy reads the step of each intent kind. Each kind has a blast class from 1 to 7 in `steps.<kind>.autonomy.class`. If the `autonomy.raise` of the step holds for the signal of the intent, the class of the raise applies. For example, a rebase of a branch that other people pushed to is class 4, from the `raise` of the `rebase` step.
+Autonomy reads the step of each intent kind. The verdict comes from these rules, in order:
 
-The verdict comes from these rules, in order:
+1. An intent with a decision card follows the card. The answer `run` gives auto. The answer `skip`, or the default `skip`, gives wait.
+2. If the `autonomy.askWhen` of the step holds for the signal of the intent, the verdict is ask. For example, a rebase of a branch that other people pushed to asks, from the `askWhen` of the `rebase` step.
+3. If `steps.<kind>.autonomy.start` is `auto`, the verdict is auto.
+4. Else the verdict is ask, and Autonomy opens a decision card.
 
-1. A kind with no class waits, and the engine logs a warning.
-2. A class of 5 or more always proposes: it opens a decision card.
-3. An answer to the same kind and repository in the last `autonomy.precedentDays` days is a precedent. The engine follows it for classes below 5.
-4. Else the trust level applies. It starts at `steps.<kind>.autonomy.start`, rises one level after `autonomy.promoteAfter` clean outcomes in a row, and drops one level after a failure above class 2. Trust counts per kind, repository and skill command. The skill command is `steps.<kind>.run`, so a new `run` starts with no trust.
+The outcomes of earlier runs do not change a verdict. Each card covers one intent only.
 
 A decision card holds a question, the options `run` and `skip`, the default option `skip`, and what goes wrong with the wrong answer. The `show.card` of the step can give the words of the question and of the cost. It cannot open or close a card. A card with no answer takes its default after `decisionExpiryMin`. The first answer wins. A card whose intent leaves the plan closes.
 
@@ -214,7 +214,7 @@ The loop sends each `notice.requested` event of a tick to the notify port. The `
 |---|---|---|
 | Claude skipped `<step>` | Steps | A step with no `run` skips its signals, and its `show.notify` has `planned`. |
 | Claude plans `<step>` | Steps | A step with a `run` plans an intent, and its `show.notify` has `planned`. It is sent once for each intent. |
-| Claude `<kind>` started | Dispatch | A run starts, and a step of the run has `started` in its `show.notify`, and the verdict of its intent is act and report. |
+| Claude `<kind>` started | Dispatch | A run starts, and a step of the run has `started` in its `show.notify`, |
 | Claude `<kind>` finished, or waits for your review | Dispatch | A run succeeds, and a step of the run has `finished` in its `show.notify`. |
 | Claude `<kind>` needs you: the run failed | Dispatch | A run fails, and a step of the run has `failed` in its `show.notify`. |
 | Claude `<kind>` needs you | Dispatch | A run asks a question. A step cannot turn it off. |

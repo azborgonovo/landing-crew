@@ -9,7 +9,7 @@ This document explains how to run landing-crew, answer the agents, and fix probl
 | `landing-crew tick` | Runs one tick. The clock job runs this command every 5 minutes. |
 | `landing-crew tick --follow-only` | Follows the open sessions. It reads no signals and starts no session. |
 | `landing-crew status` | Shows the open sessions, the steps that wait to start, and the active units. A session that needs you shows its question. Add `--all` for every unit, or `--json` for JSON. |
-| `landing-crew decisions` | Shows the steps that wait to start: the decision cards of the steps of class 5 or higher. |
+| `landing-crew decisions` | Shows the steps that wait to start: the decision cards of the steps that ask first. |
 | `landing-crew answer <card> run\|skip` | Starts or skips a step that waits. The first characters of the card id are enough. |
 | `landing-crew pause <unit>` | Stops the planning for one unit. `resume <unit>` starts it again. The name that `status` prints, such as `app!12` or `PROJ-7`, is enough. |
 | `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. A step of your own with a trigger on `DEPLOYED` plans again too. Use it after a verify run failed, or after you stopped one. |
@@ -76,7 +76,7 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 
 "Stuck units" shows the units that wait for you outside a session. The panel hides the section when no unit waits. These units show:
 
-- A step of class 5 or higher that waits to start, with "Start" and "Skip".
+- A step that asks first and waits to start, with "Start" and "Skip".
 - A unit that is stuck at `MERGED`, or that regressed, with its state, its mark, and the time since it became stuck.
 - A unit that your own work holds back, with the reason, such as uncommitted changes on its branch.
 - A paused unit, with "Resume".
@@ -89,7 +89,7 @@ When the panel loads, the plugin asks Orca which terminals are open. If Orca doe
 
 An agent that needs you asks in its own session, and you get a notification. The panel marks the agent "Needs you". Press "Open session", and answer in the session.
 
-A step of class 5 or higher waits to start under "Stuck units". Press "Start" or "Skip" in the panel, or run `landing-crew decisions`, then `landing-crew answer <card> run` or `skip`. A step with no answer is skipped after `decisionExpiryMin`.
+A step that asks first waits to start under "Stuck units". Press "Start" or "Skip" in the panel, or run `landing-crew decisions`, then `landing-crew answer <card> run` or `skip`. A step with no answer is skipped after `decisionExpiryMin`.
 
 ## Limit what an agent can do
 

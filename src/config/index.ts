@@ -88,7 +88,6 @@ export function configErrors(config: Config): string[] {
     if (!step.run) continue
     // A prompt names what the session works on: the target with {url}, or a path such as {signal.data.url}.
     if (!hasPlaceholder(step.run)) errors.push(`steps.${id}.run has no {url}`)
-    if (step.autonomy?.class === undefined) errors.push(`steps.${id} has a run and no autonomy.class`)
   }
   const marker = config.tracker.triageDoneMarker
   if (marker === '' || marker.includes('"')) errors.push('tracker.triageDoneMarker is empty or contains a double quote')

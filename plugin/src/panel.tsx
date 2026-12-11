@@ -179,14 +179,14 @@ function RunItem({ run }: { run: Run }) {
 
 const OPTION_LABEL: Record<string, string> = { run: 'Start', skip: 'Skip' }
 
-/** A step of class 5 or higher: it starts only after you say so, so it has no session yet. */
+/** A step that asks first: it starts only after you say so, so it has no session yet. */
 function WaitItem({ card, unit }: { card: DecisionCard; unit: Unit | undefined }) {
   return (
     <ListItem icon="pause" title={`${target(card.url, card.unit)} · waits to start`}>
       <Stack gap="xs">
         <Text size="sm">{card.question}</Text>
         <Text size="xs" muted>
-          {`${OPTION_LABEL[card.default] ?? card.default} by default, `}<RelativeTime at={Date.parse(card.expires_at)} />. If wrong: {card.cost_if_wrong}
+          {`${OPTION_LABEL[card.default] ?? card.default} by default, `}<RelativeTime at={Date.parse(card.expires_at)} />.{card.cost_if_wrong ? ` If wrong: ${card.cost_if_wrong}` : ''}
         </Text>
         <Row gap="xs" align="center" justify="between">
           <Row gap="xs" align="center">
