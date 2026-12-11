@@ -232,6 +232,14 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
         }
         break
       }
+      case 'lease.released': {
+        const run = runsByLease.get(String(p.lease))
+        if (run && run.outcome === null) {
+          run.outcome = 'released'
+          run.finishedAt = e.at
+        }
+        break
+      }
       case 'intent.skipped':
         use(String(p.kind), p.signals as string[])
         break

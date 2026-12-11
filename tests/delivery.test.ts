@@ -242,6 +242,17 @@ describe('Delivery behavior tests', () => {
       assert.deepEqual(stateOf([...inProd, ...ran('my-verify', 'failed')], c.ref, at(90), mine), { state: 'DEPLOYED', mark: 'verify failed', since: at(2) })
     })
 
+    test('a verify run whose session closed before it finished marks the unit verify failed', () => {
+      const lost = [...inProd, runStarted('l1', c.ref, ['my-verify'], [], { at: at(70) }),
+        envelope('lease.released', at(80), ['lease:l1'], { lease: 'l1', reason: 'the runtime lost it, so nobody can answer it' })]
+      assert.deepEqual(stateOf(lost, c.ref, at(90), mine), { state: 'DEPLOYED', mark: 'verify failed', since: at(2) })
+    })
+
+    test('a session that closes after its run finished keeps the outcome of the run', () => {
+      const closed = [...inProd, ...ran('my-verify', 'succeeded'), envelope('lease.released', at(85), ['lease:l1'], { lease: 'l1', reason: 'finished' })]
+      assert.equal(stateOf(closed, c.ref, at(90), deliveryConfig({ provides: { 'my-verify': ['verified'] }, flags: true })).state, 'VERIFIED')
+    })
+
     test('a run of a step that provides nothing gives no evidence', () => {
       assert.equal(stateOf([...inProd, ...ran('verify', 'succeeded')], c.ref, at(90), mine).state, 'DEPLOYED')
     })
