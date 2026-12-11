@@ -53,6 +53,8 @@ On macOS, `install` loads the clock job. On Linux and Windows, it prints the job
 
 Then load the Orca plugin, and set its "landing-crew folder" to your clone. [Load the Orca plugin](docs/OPERATIONS.md#load-the-orca-plugin) gives the steps.
 
+Then add Claude Code permission rules, so that an agent cannot answer its own decision card and asks you before a risky command. landing-crew does not check the tool calls of an agent. [Limit what an agent can do](docs/OPERATIONS.md#limit-what-an-agent-can-do) gives the rules.
+
 The first tick records the current signals as the baseline, and it starts no session. From the second tick, each new signal can start a session.
 
 ## How it works

@@ -93,17 +93,28 @@ A step that asks first waits to start under "Stuck units". Press "Start" or "Ski
 
 ## Limit what an agent can do
 
-landing-crew does not check the tool calls of an agent. Each session is a plain Claude Code session, so your Claude Code [permission rules](https://code.claude.com/docs/en/permissions) and [hooks](https://code.claude.com/docs/en/hooks) apply to it. Put them in your user settings, or in `.claude/settings.json` of the automations worktree.
+landing-crew does not check the tool calls of an agent. Each session is a plain Claude Code session, so your Claude Code [permission rules](https://code.claude.com/docs/en/permissions) and [hooks](https://code.claude.com/docs/en/hooks) apply to it. Do these steps when you set up landing-crew.
 
-Add deny rules for `landing-crew answer`, so that an agent cannot answer its own decision card:
+1. Open `~/.claude/settings.json`. The rules in this file apply to every session. To limit only the sessions of landing-crew, use `.claude/settings.json` in the automations worktree.
+2. Add the deny rules for `landing-crew answer`. Without them, an agent can answer its own decision card, and start a step that waits for you.
+3. Add ask rules for the commands that reach other people or production. An ask rule stops the call until you approve it in the session, also in auto mode.
+
+The rules of steps 2 and 3 look like this. Change the ask rules to the tools of your team:
 
 ```json
 {
   "permissions": {
-    "deny": ["Bash(*landing-crew answer *)", "Bash(*landing-crew api answer *)"]
+    "deny": ["Bash(*landing-crew answer *)", "Bash(*landing-crew api answer *)"],
+    "ask": [
+      "Bash(git push *--force*)", "Bash(git push *-f *)",
+      "Bash(glab mr merge *)", "Bash(gh pr merge *)",
+      "Bash(kubectl apply *)", "Bash(kubectl delete *)", "Bash(terraform apply *)", "Bash(helm upgrade *)"
+    ]
   }
 }
 ```
+
+If a rule list already exists in the file, add the rules to it.
 
 ## Look at the work
 
