@@ -9,13 +9,15 @@
 ![Node 24+](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)
 ![macOS · Linux · Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-lightgrey)
 
-[Get started](#get-started) · [How it works](#how-it-works) · [Commands](#commands) · [Documentation](#documentation)
+[Overview](docs/OVERVIEW.md) · [Get started](#get-started) · [How it works](#how-it-works) · [Commands](#commands) · [Documentation](#documentation)
 
 </div>
 
 ---
 
 landing-crew is a delivery controller (a loop that moves your work forward) for a software engineer on a team. It follows each of your changes from the work item to production. When a signal arrives, it starts a Claude Code session in Orca with the skill that you prefer for that step. The agent finishes the work, or it prepares the work so that you start with the context ready. Before each risky step, it asks you.
+
+New to landing-crew? [How landing-crew works](docs/OVERVIEW.md) explains the development cycle, the configuration file, and the extension model on one page.
 
 ## Why landing-crew
 
@@ -155,6 +157,7 @@ landing-crew pause <unit>            # stop the planning for one unit (resume <u
 
 | Document | Contents |
 |---|---|
+| [Overview](docs/OVERVIEW.md) | The development cycle, the configuration file, and the extension model. Start here. |
 | [Configuration](docs/CONFIGURATION.md) | The requirements and every configuration key. |
 | [Operations](docs/OPERATIONS.md) | The commands, the clock job, the plugin, and how to fix problems. |
 | [Architecture](docs/ARCHITECTURE.md) | The modules, the event log, and the state of a work unit. |

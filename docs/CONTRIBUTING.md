@@ -120,6 +120,7 @@ Put each topic in its document:
 | Topic | Document |
 |---|---|
 | What the tool is, and how to start | `README.md` |
+| The three ideas of the design, on one page | `docs/OVERVIEW.md` |
 | The modules, the event log, and the states | `docs/ARCHITECTURE.md` |
 | The requirements and the configuration keys | `docs/CONFIGURATION.md` |
 | The commands, the install, and how to fix problems | `docs/OPERATIONS.md` |
