@@ -31,14 +31,16 @@ const mr = {
   project_id: 7, iid: 12, web_url: 'https://code.example/my-group/app/-/merge_requests/12', source_branch: 'feature', title: 'PROJ-1 Add a thing',
   draft: false, sha: 'abc1234', detailed_merge_status: 'need_rebase', author: { username: 'me' }, created_at: '2026-12-01T09:00:00Z'
 }
+const userRoute: Route = { match: '^api user$', stdout: { username: 'me', email: 'me@example.com', name: 'Me' } }
 const gitlabRoutes: Route[] = [
-  { match: '^api user$', stdout: { username: 'me', email: 'me@example.com', name: 'Me' } },
+  userRoute,
   { match: 'merge_requests\\?scope=assigned_to_me&state=opened', stdout: [mr] },
   { match: '/commits', stdout: [{ author_email: 'me@example.com', author_name: 'Me' }] }
 ]
-const gitlabPoll = (since: unknown = null, kinds: string[] = ['change.needs_rebase']) => ({
+const gitlabPoll = (since: unknown = null, kinds: string[] = ['change.needs_rebase'], options: Record<string, unknown> = {}) => ({
   op: 'poll', since_cursor: since, kinds, options: {
-    bot_username: '', bot_summary_marker: '', settle_min: 5, review_min_threads: 1, rebase_behind_min: 2, prod_environments: ['production', 'prod']
+    bot_username: '', bot_summary_marker: '', settle_min: 5, review_min_threads: 1, rebase_behind_min: 2, prod_environments: ['production', 'prod'],
+    include_drafts: false, ...options
   }
 })
 
@@ -96,6 +98,27 @@ describe('Adapter contract tests', () => {
     const { answer } = await call('gitlab', 'glab', deliveryRoutes, deliveryPoll(old))
     assert.ok((answer!.signals as Signal[]).some((s) => s.kind === 'deploy.succeeded'))
     assert.equal((answer!.cursor as { v: number }).v, 2)
+  })
+
+  test('gitlab: the reviews and review requests on a draft MR count only with include_drafts', async () => {
+    const draft = { ...mr, draft: true }
+    const thread = { notes: [{ id: 501, system: false, resolvable: true, resolved: false, author: { username: 'reviewer' },
+      created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z', body: 'Rename this.' }] }
+    const todo = { id: 9, project: { id: 7 }, author: { username: 'colleague' }, created_at: '2026-12-01T10:00:00Z',
+      target_url: draft.web_url, target: { ...draft, state: 'opened' } }
+    const routes: Route[] = [
+      userRoute,
+      { match: 'merge_requests\\?scope=assigned_to_me&state=opened', stdout: [draft] },
+      { match: 'merge_requests/12/discussions', stdout: [thread] },
+      { match: 'action=review_requested', stdout: [todo] }
+    ]
+    const reviews = async (includeDrafts: boolean) =>
+      ((await call('gitlab', 'glab', routes, gitlabPoll(null, ['review.submitted', 'review.requested'], { include_drafts: includeDrafts })))
+        .answer!.signals as Signal[]).filter((s) => s.kind.startsWith('review.'))
+    assert.deepEqual(await reviews(false), [])
+    const found = await reviews(true)
+    assert.deepEqual(found.map((s) => s.kind).sort(), ['review.requested', 'review.submitted'])
+    assert.equal((found.find((s) => s.kind === 'review.submitted')!.data as { threads: number }).threads, 1)
   })
 
   test('gitlab: the kinds of the request decide what it looks for', async () => {

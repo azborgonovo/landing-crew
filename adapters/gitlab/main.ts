@@ -12,6 +12,7 @@ interface Options {
   review_min_threads: number
   rebase_behind_min: number
   prod_environments: string[]
+  include_drafts: boolean
 }
 
 interface Cursor {
@@ -90,6 +91,10 @@ class Poll {
   constructor(o: Options, cursor: Cursor) {
     this.o = o
     this.cursor = cursor
+  }
+
+  skipsDraft(mr: Json): boolean {
+    return !!mr.draft && !this.o.include_drafts
   }
 
   actor(username: unknown): string {
@@ -206,7 +211,7 @@ class Poll {
     const discussionsOf = async (mr: Json): Promise<Json[]> =>
       api(`projects/${mr.project_id}/merge_requests/${mr.iid}/discussions?per_page=100`, true)
 
-    for (const mr of mrs.filter((m) => !m.draft)) {
+    for (const mr of mrs.filter((m) => !this.skipsDraft(m))) {
       const threads = await discussionsOf(mr)
       const change = changeOf(mr, true)
       const open = threads.filter((t) => t.notes?.[0]?.resolvable && !t.notes[0].resolved)
@@ -243,7 +248,7 @@ class Poll {
     const todos: Json[] = await api('todos?action=review_submitted&state=pending&type=MergeRequest', true)
     for (const todo of todos) {
       const target = todo.target ?? {}
-      if (target.state !== 'opened' || target.draft || !(target.assignees ?? []).some((a: Json) => a.username === me)) continue
+      if (target.state !== 'opened' || this.skipsDraft(target) || !(target.assignees ?? []).some((a: Json) => a.username === me)) continue
       const mr = byKey.get(`${todo.project?.id}-${target.iid}`) ?? { ...target, project_id: todo.project?.id, web_url: todo.target_url }
       const change = changeOf(mr, true)
       this.add('review.submitted', `todo-${todo.id}`, [change.ref], this.actor(todo.author?.username), utc(todo.created_at, now),
@@ -255,8 +260,7 @@ class Poll {
     const todos: Json[] = await api('todos?action=review_requested&state=pending&type=MergeRequest', true)
     for (const todo of todos) {
       const target = todo.target ?? {}
-      // A draft gets no signal yet, so its review starts on the first poll after it is ready.
-      if (target.state !== 'opened' || target.draft) continue
+      if (target.state !== 'opened' || this.skipsDraft(target)) continue
       const change = changeOf({ ...target, web_url: todo.target_url }, false)
       this.add('review.requested', `todo-${todo.id}`, [change.ref], this.actor(todo.author?.username), utc(todo.created_at, now), { change })
     }

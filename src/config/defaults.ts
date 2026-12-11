@@ -170,6 +170,8 @@ export const defaults = {
     settleMin: 5,
     /** Unresolved threads from one person that count as a review. */
     reviewMinThreads: 1,
+    /** Reviews, threads and review requests on draft MRs count too. */
+    includeDrafts: false,
     /** In a project that merges with merge commits, an MR this many commits behind gets a rebase. 0 turns it off. */
     rebaseBehindMin: 2,
     /** The environment names that count as production. A stopped environment does not count. */

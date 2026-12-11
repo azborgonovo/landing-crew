@@ -333,6 +333,7 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 | `codeHost.botSummaryMarker` | empty | The text that the summary note of the bot starts with. |
 | `codeHost.settleMin` | `5` | A review counts after its author posts nothing for this many minutes. |
 | `codeHost.reviewMinThreads` | `1` | The unresolved threads from one person that count as a review. |
+| `codeHost.includeDrafts` | `false` | If `true`, the reviews, the threads and the review requests on draft merge requests count. If `false`, they count only after the merge request is ready. |
 | `codeHost.rebaseBehindMin` | `2` | In a project that merges with merge commits, a merge request this many commits behind gets a rebase. `0` turns it off. A project with fast-forward merges gets a rebase at 1 commit. |
 | `codeHost.prodEnvironments` | `["production", "prod"]` | The names of the GitLab environments that count as production. Delivery ignores a deploy to any other environment. A list in `landing-crew.local.json` replaces this list. A stopped environment does not count. If more than one environment matches, the latest deploy counts. |
 

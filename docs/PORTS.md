@@ -84,7 +84,7 @@ Each data field has a `title`, and a `type`: `string`, `number`, `boolean`, `obj
 
 ### CodeHost
 
-The adapter is `adapters/gitlab/main.ts`, with the manifest `adapters/gitlab/source.json`. Its options are `bot_username`, `bot_summary_marker`, `settle_min`, `review_min_threads`, `rebase_behind_min`, and `prod_environments`.
+The adapter is `adapters/gitlab/main.ts`, with the manifest `adapters/gitlab/source.json`. Its options are `bot_username`, `bot_summary_marker`, `settle_min`, `review_min_threads`, `rebase_behind_min`, `prod_environments`, and `include_drafts`. Without `include_drafts`, the adapter reports no reviews, threads or review requests on draft merge requests.
 
 The adapter reads `kinds` to find what to look for:
 

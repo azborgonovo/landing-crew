@@ -56,7 +56,8 @@ export function buildEngine(loaded: Config, dir: string): Engine {
       settle_min: config.codeHost.settleMin,
       review_min_threads: config.codeHost.reviewMinThreads,
       rebase_behind_min: config.codeHost.rebaseBehindMin,
-      prod_environments: config.codeHost.prodEnvironments
+      prod_environments: config.codeHost.prodEnvironments,
+      include_drafts: config.codeHost.includeDrafts
     }),
     tracker: () => (on('triage') && config.tracker.triageQuery
       ? { name: config.tracker.name, triage_query: config.tracker.triageQuery, triage_done_marker: config.tracker.triageDoneMarker }
