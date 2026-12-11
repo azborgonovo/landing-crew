@@ -113,7 +113,7 @@ Write the documentation in plain English:
 - Use the imperative in a procedure: "Delete the file."
 - Use simple tenses and the active voice.
 - Put the condition before the command: "If the test fails, read the log."
-- Use one word for one thing in all the documents. For example, the documents use "configuration" for the keys in `landing-crew.local.json`.
+- Use one word for one thing in all the documents, as [GLOSSARY.md](GLOSSARY.md) defines it. For example, the documents use "configuration" for the keys in `landing-crew.local.json`.
 
 Put each topic in its document:
 
@@ -121,6 +121,8 @@ Put each topic in its document:
 |---|---|
 | What the tool is, and how to start | `README.md` |
 | The three ideas of the design, on one page | `docs/OVERVIEW.md` |
+| How to change a step, add a source, or replace an adapter | `docs/EXTENDING.md` |
+| The meaning of each term | `docs/GLOSSARY.md` |
 | The modules, the event log, and the states | `docs/ARCHITECTURE.md` |
 | The requirements and the configuration keys | `docs/CONFIGURATION.md` |
 | The commands, the install, and how to fix problems | `docs/OPERATIONS.md` |

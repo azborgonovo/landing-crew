@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how landing-crew works: the modules, the event log, the state of a work unit, and the parts that run outside the engine.
+This document explains how the engine works: the modules, the event log, the state of a work unit, and the parts that run outside the engine. It is for people who change the code. For a short introduction, read [How landing-crew works](OVERVIEW.md) first.
 
 ## The parts
 

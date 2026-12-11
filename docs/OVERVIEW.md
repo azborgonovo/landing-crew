@@ -83,14 +83,16 @@ You can extend landing-crew at three levels:
 - Add a source. Write a program that reports new signals, and add a step that uses them.
 - Replace an adapter. Write an adapter for another code host, tracker, or agent runtime.
 
-[Ports](PORTS.md) gives the contract of each port. [Add a step of your own](../README.md#add-a-step-of-your-own) shows an example.
+[Extend landing-crew](EXTENDING.md) gives the steps of each level, with an example. [Ports](PORTS.md) gives the contract of each port.
 
 ## Where to go next
 
 | To | Read |
 |---|---|
 | Install and start | [Get started](../README.md#get-started) |
-| Change what landing-crew does | [Configuration](CONFIGURATION.md) |
+| Change what landing-crew does | [Extend landing-crew](EXTENDING.md) |
+| Look up a configuration key | [Configuration](CONFIGURATION.md) |
 | Use the commands and the panel | [Operations](OPERATIONS.md) |
 | Connect a new tool | [Ports](PORTS.md) |
 | Change the engine | [Architecture](ARCHITECTURE.md) |
+| Find the meaning of a term | [Glossary](GLOSSARY.md) |

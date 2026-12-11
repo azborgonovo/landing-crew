@@ -393,8 +393,4 @@ A path is relative to the clone, or absolute. An empty path turns the port off. 
 
 ## Use your own tools
 
-To use another product for a port, write an adapter program for it. [PORTS.md](PORTS.md) gives the contract of each port. For an input port, set its path in `sources.<name>.program`. For the runtime or notify port, set its path in `adapters`.
-
-To add a new kind of signal, write a program that fulfills the poll contract, and an optional manifest. Then add an entry in `sources`. The engine does not change.
-
-To use your own skills, set `run` of each step, such as `steps.fix-ci.run`. A skill must take the URL as its argument. A skill that needs you asks in its session, and ends its turn. landing-crew finds the question from the end of the terminal, so a skill that ends with a clear question works best.
+To use another skill, add a source, or replace an adapter, follow [Extend landing-crew](EXTENDING.md). [PORTS.md](PORTS.md) gives the contract of each port.

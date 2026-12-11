@@ -216,10 +216,10 @@ describe('Step catalog unit tests', () => {
 
   test('the examples in the documents and the example local file have no step error', () => {
     const read = (file: string) => readFileSync(fileURLToPath(new URL(`../${file}`, import.meta.url)), 'utf8')
-    const examples = ['README.md', 'docs/CONFIGURATION.md', 'docs/decisions/0002-sources-and-steps-model.md']
+    const examples = ['docs/EXTENDING.md', 'docs/CONFIGURATION.md', 'docs/decisions/0002-sources-and-steps-model.md']
       .flatMap((file) => [...read(file).matchAll(/```json\r?\n([\s\S]*?)```/g)].map((m) => ({ file, json: JSON.parse(m[1]!) as Record<string, unknown> })))
       .filter((e) => e.json.steps)
-    assert.ok(examples.some((e) => e.file === 'README.md') && examples.some((e) => e.file.startsWith('docs/decisions/')))
+    assert.ok(examples.some((e) => e.file === 'docs/EXTENDING.md') && examples.some((e) => e.file.startsWith('docs/decisions/')))
     examples.push({ file: 'landing-crew.local.example.json', json: JSON.parse(read('landing-crew.local.example.json')) as Record<string, unknown> })
     for (const { file, json } of examples) {
       assert.deepEqual(configErrors(withLocal(json).config).filter((e) => e.startsWith('steps.')), [], file)

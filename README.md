@@ -21,7 +21,7 @@ New to landing-crew? [How landing-crew works](docs/OVERVIEW.md) explains the dev
 
 ## Why landing-crew
 
-You spend your time on the work with the most impact, and the agents do the delivery work around it. landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/PORTS.md) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps).
+You spend your time on the work with the most impact, and the agents do the delivery work around it. landing-crew runs where you already work. It comes ready for GitLab, Jira, Claude Code, and Orca. To use another code host, tracker, or agent runtime, write an [adapter](docs/EXTENDING.md#replace-an-adapter) that talks JSON on stdin and stdout. It also connects to [the skills that you prefer](docs/CONFIGURATION.md#steps).
 
 ## Highlights
 
@@ -73,7 +73,7 @@ flowchart LR
     R -->|finishes| F[Completed<br/>closes when idle]
 ```
 
-A work unit has at most one session at a time. [One tick](docs/ARCHITECTURE.md#one-tick) gives the steps of a tick, and [The panel](docs/OPERATIONS.md#the-panel) tells what the panel shows.
+A work unit has at most one session at a time. [How landing-crew works](docs/OVERVIEW.md) explains the cycle on one page, and [The panel](docs/OPERATIONS.md#the-panel) tells what the panel shows.
 
 ### What it handles
 
@@ -88,59 +88,13 @@ A work unit has at most one session at a time. [One tick](docs/ARCHITECTURE.md#o
 
 The default skills come from [ai-skills](https://github.com/azborgonovo/ai-skills). landing-crew only starts the sessions. The skills do the work.
 
-### Add a step of your own
+### Change it, or connect your own tools
 
-Each capability of landing-crew is a step in the configuration. A step connects a signal, or a state of a work unit, to an agent session. You can change a default step, turn it off, or add a step of your own in `landing-crew.local.json`:
+Each capability is a step in the configuration. You can change the skill of a step, turn it off, or add a step of your own. To react to a signal from another tool, write a source: a program that reports signals as JSON. [Extend landing-crew](docs/EXTENDING.md) gives the steps and a full example.
 
-1. Run `landing-crew config --print`. Copy a default step that is close to what you need.
-2. Put it under `steps` in `landing-crew.local.json`, with a new id. Change its trigger `on`, its conditions `where`, and its prompt `run`.
-3. If the signal comes from a tool that landing-crew does not read, add a source. A source is a program that reports signals, as [Input ports](docs/PORTS.md#input-ports) describes.
-4. Run `landing-crew install --check`, and fix each problem that it shows.
+### You stay in control
 
-This example changes the prompt of the default `fix-ci` step. It also adds a source of alerts, and a step that asks you, then investigates each high alert on a service of your group:
-
-```json
-{
-  "sources": {
-    "alerts": {
-      "program": "~/lc-sources/alerts/poll.ts",
-      "manifest": "~/lc-sources/alerts/source.json",
-      "options": { "base_url": "https://alerts.example" }
-    }
-  },
-  "steps": {
-    "fix-ci": { "run": "/my-fix-pipeline {url}" },
-    "investigate-alert": {
-      "description": "When a high alert fires on a service of my group, ask me, then investigate.",
-      "on": { "signal": "alert.fired" },
-      "where": {
-        "signal.data.repo": { "matches": "^gitlab\\.example/my-group/" },
-        "signal.data.severity": { "in": ["high", "critical"] }
-      },
-      "target": "unit",
-      "run": "/investigate {signal.data.url}",
-      "session": "alone",
-      "autonomy": { "class": 1, "start": "propose" },
-      "show": { "label": "Alert: {signal.data.title}", "notify": ["planned", "finished", "failed"] }
-    }
-  }
-}
-```
-
-A step of your own with no `autonomy.dailyLimit` starts at most 3 sessions for each target in one UTC day. [Steps](docs/CONFIGURATION.md#steps) gives every field of a step.
-
-### Trust and the guard
-
-Each kind of step has a blast class from 1 to 7. The class tells how far a mistake reaches: 1 stays on your machine, and 7 reaches other people.
-
-- A step of class 5 or higher always waits for your answer.
-- A step of a lower class earns trust after clean outcomes, per kind, repository, and skill.
-
-A step that waits for your answer shows under "Stuck units" in the panel, with "Start" and "Skip". If nobody answers in time, the step is skipped.
-
-When an agent needs you during its work, it asks in its own session. The panel marks the agent "Needs you", and "Open session" takes you there.
-
-The guard is an Orca plugin. It checks each tool call of an agent before the call runs. A risky call, such as a force-push or an edit to a database migration, stops until you approve it. [Answer the agents](docs/OPERATIONS.md#answer-the-agents) tells how.
+Each step has a blast class from 1 to 7, which tells how far a mistake reaches. A step of class 5 or higher always waits for your answer in the panel. A step of a lower class earns trust after clean outcomes. The guard stops a risky tool call of an agent, such as a force-push, until you approve it. [Answer the agents](docs/OPERATIONS.md#answer-the-agents) tells how.
 
 ## Commands
 
@@ -155,15 +109,19 @@ landing-crew pause <unit>            # stop the planning for one unit (resume <u
 
 ## Documentation
 
-| Document | Contents |
+Start with the overview, then pick the document for your task.
+
+| Document | Read it to |
 |---|---|
-| [Overview](docs/OVERVIEW.md) | The development cycle, the configuration file, and the extension model. Start here. |
-| [Configuration](docs/CONFIGURATION.md) | The requirements and every configuration key. |
-| [Operations](docs/OPERATIONS.md) | The commands, the clock job, the plugin, and how to fix problems. |
-| [Architecture](docs/ARCHITECTURE.md) | The modules, the event log, and the state of a work unit. |
-| [Ports](docs/PORTS.md) | The contract of each adapter. |
-| [Contributing](docs/CONTRIBUTING.md) | How to run the tests and change the code. |
-| [Decisions](docs/decisions/) | The decision records. |
+| [How landing-crew works](docs/OVERVIEW.md) | Understand the development cycle, the configuration file, and the extension model. Start here. |
+| [Extend landing-crew](docs/EXTENDING.md) | Change a step, add a step or a source, or replace an adapter. |
+| [Configuration](docs/CONFIGURATION.md) | Look up the requirements and every configuration key. |
+| [Operations](docs/OPERATIONS.md) | Run the commands, install the clock job and the plugin, and fix problems. |
+| [Ports](docs/PORTS.md) | Look up the contract of each adapter. |
+| [Architecture](docs/ARCHITECTURE.md) | Change the engine: the modules, the event log, and the states of a work unit. |
+| [Contributing](docs/CONTRIBUTING.md) | Run the tests, and change the code or the documents. |
+| [Glossary](docs/GLOSSARY.md) | Find the meaning of a term, such as step, run, or work unit. |
+| [Decisions](docs/decisions/) | Read why the design is as it is. |
 
 ## License
 
