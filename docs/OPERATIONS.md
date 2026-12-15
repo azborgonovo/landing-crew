@@ -51,7 +51,7 @@ The Orca plugin in `plugin/` holds the Landing crew panel. Load it yourself. Do 
 5. If Orca does not find Node 24 on its `PATH`, set "Node command" to the full path of `node`.
 6. If the panel says that `orca` does not exist, set "Orca command" to the full path of `orca`. Without that setting, the plugin uses `orca` in `ORCA_CLI_BIN_DIR`, or on the `PATH`.
 
-Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do steps 1 and 2 again. Orca asks for a new approval, because the files changed.
+Orca runs a copy of the plugin folder, and not your clone. So "landing-crew folder" is necessary, and a change to `plugin/` applies only after you install the plugin again. After you pull a change to `plugin/`, do step 1 again. If the plugin asks for no new access, Orca keeps your approval. If it asks for new access, do step 2 again too.
 
 ## The panel
 
