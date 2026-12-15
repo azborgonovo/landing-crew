@@ -4,7 +4,7 @@ import { describe, test } from 'node:test'
 import { defaults } from '../src/config/index.ts'
 import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type StepMoment, type Verdict } from '../src/core/index.ts'
 import { chain, dispatch, readLeases, runViews, specFor, type DispatchConfig } from '../src/dispatch/index.ts'
-import { at, change, dispatchConfig, FakeRuntime, recv, runCompleted, runFinished, runStarted, stepsWith } from './helpers.ts'
+import { at, change, dispatchConfig, FakeRuntime, recv, runCloseRequested, runCompleted, runFinished, runStarted, stepsWith } from './helpers.ts'
 
 const c = change()
 
@@ -256,6 +256,28 @@ describe('Dispatch contract tests', () => {
     const late = await run({ events, now: at(151), runtime })
     assert.deepEqual(late.types, ['lease.released'])
     assert.equal((late.out[0]!.payload as { reason: string }).reason, 'finished')
+  })
+
+  test('a completed run you close closes on the next tick, and saves its transcript', async () => {
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1)), runCloseRequested('l1', at(2))]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    const r = await run({ events, now: at(3), runtime })
+    assert.deepEqual(r.types, ['lease.released'])
+    assert.equal((r.out[0]!.payload as { reason: string }).reason, 'you closed it after it finished')
+    assert.deepEqual(runtime.ops('stop').map((o) => o.args[0]), ['h-l1'])
+    assert.equal(runtime.ops('transcript').length, 1)
+  })
+
+  test('a completed run that works again before the close stays open, also after it stops', async () => {
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1)), runCloseRequested('l1', at(2))]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'working' })
+    const working = await run({ events, now: at(3), runtime })
+    assert.deepEqual(working.types, ['run.resumed'])
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    assert.deepEqual((await run({ events: [...events, ...working.out], now: at(4), runtime })).types, [])
+    assert.equal(runtime.ops('stop').length, 0)
   })
 
   test('a session that closes while it is at work tells you', async () => {

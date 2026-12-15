@@ -6,7 +6,7 @@ import { LAST_TICK, type Store } from '../store/index.ts'
 
 export type ApiAnswer = { ok: true; [key: string]: unknown } | { ok: false; error: string }
 
-export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'complete', 'retry', 'repair_runtime'] as const
+export const CALLS = ['list_units', 'list_decisions', 'list_runs', 'status', 'answer', 'pause', 'resume', 'stop', 'complete', 'close', 'retry', 'repair_runtime'] as const
 export type Call = (typeof CALLS)[number]
 
 export const PROJECTIONS = { units: 'units', cards: 'cards', runs: 'runs', health: 'health' } as const
@@ -81,6 +81,15 @@ export async function callApi(store: Store, call: string, args: Record<string, u
         if (!run) return fail(`no open run ${lease}`)
         if (run.status !== 'review') return fail(`run ${lease} does not wait for your review: its status is ${run.status}`)
         return envelope('run.completed', new Date().toISOString(), [`lease:${lease}`], { lease })
+      })
+    }
+    case 'close': {
+      const lease = String(args.lease ?? '')
+      return write(store, () => {
+        const run = store.projection<RunView[]>(PROJECTIONS.runs).find((r) => r.lease === lease)
+        if (!run) return fail(`no open run ${lease}`)
+        if (run.status !== 'finished') return fail(`run ${lease} is not completed: its status is ${run.status}`)
+        return envelope('run.close_requested', new Date().toISOString(), [`lease:${lease}`], { lease })
       })
     }
     case 'retry': {

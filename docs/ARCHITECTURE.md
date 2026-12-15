@@ -23,7 +23,7 @@ Each module is a folder in `src/`. A module imports another module only through 
 | Autonomy | `src/autonomy/` | Gives each intent a verdict: auto, ask, or wait. It opens decision cards. |
 | Dispatch | `src/dispatch/` | Starts a run for each approved intent through the runtime adapter, and follows each open run until it closes. |
 | Reconcile loop | `src/loop/` | Runs one tick: the lock, then Intake, the planner, Autonomy, and Dispatch, in that order. |
-| Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, pause, and stop. |
+| Engine API | `src/api/` | The one interface for the CLI and the panel: lists, status, answers, pause, stop, and close. |
 
 These folders support the modules:
 
@@ -196,7 +196,7 @@ For each open run, Dispatch asks the runtime for its state on each tick. A run c
 
 | Run | Closes |
 |---|---|
-| Finished | After `closeAfterIdleMin`. |
+| Finished | After `closeAfterIdleMin`, or on the next tick after you ask for the close. If the agent works again before that tick, Dispatch drops your request. |
 | Finished, of a step with `show.keepOpen` | It gets the status `review`, and stays open until you mark it complete. Then it closes after `closeAfterIdleMin`. |
 | Failed, in review, or waits for you | After `releaseLockAfterMin` without activity. A failed run stays open so that you can read it. |
 | Lost by the runtime | At once, because nobody can answer it. |

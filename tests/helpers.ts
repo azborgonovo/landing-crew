@@ -99,6 +99,8 @@ export const runFinished = (lease: string, outcome: 'succeeded' | 'failed', evid
 
 export const runCompleted = (lease: string, when: Instant): Envelope => envelope('run.completed', when, [`lease:${lease}`], { lease })
 
+export const runCloseRequested = (lease: string, when: Instant): Envelope => envelope('run.close_requested', when, [`lease:${lease}`], { lease })
+
 /** An AgentRuntime that answers from a script and records every call. */
 export class FakeRuntime implements RuntimePort {
   calls: { op: string; args: unknown[] }[] = []

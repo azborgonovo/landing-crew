@@ -19,6 +19,7 @@ const USAGE = `Usage: landing-crew <command>
   retry <unit>                 Plan the verify step of a deployed unit again, on the next tick.
   stop <lease>                 Stop one session on the next tick.
   complete <lease>             Mark a session that waits for your review complete. It closes after closeAfterIdleMin.
+  close <lease>                Close one completed session on the next tick.
   close-finished               Close the finished sessions now.
   tail <lease> [lines]         Print the end of one session.
   api <call> [json]            Call the Engine API and print its JSON answer.
@@ -174,6 +175,10 @@ export async function main(argv: string[]): Promise<number> {
     case 'complete': {
       if (args.length !== 1) return fail('Usage: landing-crew complete <session>')
       return done(await api('complete', { lease: await leaseId(args[0]!) }))
+    }
+    case 'close': {
+      if (args.length !== 1) return fail('Usage: landing-crew close <session>')
+      return done(await api('close', { lease: await leaseId(args[0]!) }))
     }
     case 'repair-runtime':
       return done(await api('repair_runtime'))

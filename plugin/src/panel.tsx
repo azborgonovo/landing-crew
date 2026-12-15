@@ -56,6 +56,7 @@ const answer = (card: DecisionCard, option: string) =>
   change(card.id, () => plugin.request('inbox.answer', { id: card.id, option }), 'the answer was refused')
 const stop = (run: Run) => change(run.lease, () => plugin.request('inbox.stop', { lease: run.lease }), 'the stop was refused')
 const complete = (run: Run) => change(run.lease, () => plugin.request('inbox.complete', { lease: run.lease }), 'the completion was refused')
+const close = (run: Run) => change(run.lease, () => plugin.request('inbox.close', { lease: run.lease }), 'the close was refused')
 const follow = () => change('follow', () => plugin.request('inbox.follow', undefined), 'the check was refused')
 const resume = (unit: Unit) => change(unit.id, () => plugin.request('inbox.resume', { unit: unit.id }), 'the resume was refused')
 
@@ -149,9 +150,11 @@ function RunItem({ run }: { run: Run }) {
               {inReview(run) ? (
                 <IconButton key={`complete-${run.lease}`} icon="check" label="Mark complete" variant="ghost" size="sm" disabled={read(busy) !== null} onPress={() => complete(run)} />
               ) : null}
-              {run.session_open !== false ? (
+              {run.session_open === false ? null : isFinished(run) ? (
+                <IconButton key={`close-${run.lease}`} icon="check" label="Close session" variant="ghost" size="sm" disabled={read(busy) !== null} onPress={() => close(run)} />
+              ) : (
                 <IconButton key={`stop-${run.lease}`} icon="stop" label="Stop agent" variant="ghost" size="sm" onPress={() => set(confirmStop, run.lease)} />
-              ) : null}
+              )}
             </Row>
           )}
         </Row>

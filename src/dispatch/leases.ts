@@ -13,6 +13,8 @@ export interface Lease {
   unknownSince: Instant | null
   notified: Set<string>
   stopRequested: boolean
+  /** You asked to close the finished run. Work after that drops the request. */
+  closeRequested: boolean
   closeFailed: boolean
 }
 
@@ -34,7 +36,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
         const started = p as unknown as RunStarted
         book.open.set(started.lease, {
           started, startedAt: e.at, needsInput: [], finished: null, completedAt: null, resumedAt: null,
-          unknownSince: null, notified: new Set(), stopRequested: false, closeFailed: false
+          unknownSince: null, notified: new Set(), stopRequested: false, closeRequested: false, closeFailed: false
         })
         const day = utcDay(e.at)
         const counts = book.runsByDay.get(day) ?? new Map<string, number>()
@@ -56,12 +58,13 @@ export function readLeases(events: Envelope[]): LeaseBook {
         if (lease) lease.finished = { outcome: f.outcome, evidence: f.evidence, summary: f.summary ?? f.report?.summary ?? null, at: e.at, review: f.review === true, report: f.report ?? null }
         break
       }
-      case 'run.resumed': if (lease) lease.resumedAt = e.at; break
+      case 'run.resumed': if (lease) { lease.resumedAt = e.at; lease.closeRequested = false } break
       case 'run.completed': if (lease) lease.completedAt = e.at; break
       case 'run.unknown': if (lease) lease.unknownSince = e.at; break
       case 'run.known': if (lease) lease.unknownSince = null; break
       case 'run.notified': lease?.notified.add(String(p.what)); break
       case 'run.stop_requested': if (lease) lease.stopRequested = true; break
+      case 'run.close_requested': if (lease) lease.closeRequested = true; break
       case 'run.close_failed': if (lease) lease.closeFailed = true; break
       case 'lease.released': book.open.delete(String(p.lease)); break
       case 'intent.blocked': book.blocked.set(String(p.unit), { since: e.at, notified: false }); break

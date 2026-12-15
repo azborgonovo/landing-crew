@@ -15,6 +15,7 @@ This document explains how to run landing-crew, answer the agents, and fix probl
 | `landing-crew retry <unit>` | Plans the verify step of a unit in production again, on the next tick. A step of your own with a trigger on `DEPLOYED` plans again too. Use it after a verify run failed, or after you stopped one. |
 | `landing-crew stop <session>` | Closes one session on the next tick. The first characters of the session id are enough. |
 | `landing-crew complete <session>` | Marks a session that waits for your review complete. It moves to "Completed", and closes after `closeAfterIdleMin`. |
+| `landing-crew close <session>` | Closes one completed session on the next tick. If the agent works again before that tick, the session stays open. |
 | `landing-crew close-finished` | Closes the finished sessions now. It waits for a running tick. |
 | `landing-crew tail <session> [lines]` | Prints the end of the transcript of one session. |
 | `landing-crew api <call> [json]` | Calls the Engine API, and prints its JSON answer. The panel uses this command. |
@@ -56,7 +57,7 @@ Orca runs a copy of the plugin folder, and not your clone. So "landing-crew fold
 
 Open the panel from the right sidebar of Orca. If "landing-crew folder" is empty or wrong, the panel shows the value and the path that it did not find.
 
-The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
+The panel reloads on its own when the engine status changes: after each tick, and after each answer, stop, close, or retry. When an agent in the work folder changes status, the plugin runs `landing-crew tick --follow-only` about 2 seconds later. So a session that starts to wait for you shows "Needs you" in a few seconds, and not after the next tick. The refresh button reads the status at once.
 
 Under the title, the panel shows how many agents and steps need you, how many agents are at work, how many runs wait for your review, and when the engine last checked the sessions. "Check now" runs `landing-crew tick --follow-only` at once, and the panel reloads when the tick ends. If no tick checked the sessions for more than 10 minutes, the panel shows "The status is out of date". Then make sure that the clock job runs.
 
@@ -73,6 +74,8 @@ The panel has two sections. Each row has buttons with an icon. Hold the pointer 
 - "Stop agent", if Orca still has the terminal of the session open. The panel asks you to confirm. Then landing-crew closes the session at once, and not on the next tick. If you closed the terminal yourself, the next tick removes the row.
 
 "Completed" shows the runs that finished, with the badge "Completed" and the time since the run finished. For a run that you marked complete, the time counts from your mark. The list is hidden when the panel opens. Press the expand button beside the heading to show it. The panel hides the section when no run finished. A finished run stays in it until landing-crew closes its session.
+
+To close the session of a completed run before `closeAfterIdleMin`, press the check icon, "Close session". The panel does not ask you to confirm. The engine saves the transcript, then closes the session in a few seconds. If the agent works again before the close, the session stays open. This button takes the place of "Stop agent" on a completed run.
 
 "Stuck units" shows the units that wait for you outside a session. The panel hides the section when no unit waits. These units show:
 

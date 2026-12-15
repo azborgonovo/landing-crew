@@ -332,3 +332,30 @@ test('only a run that waits for your review offers Mark complete', async () => {
   assert.equal(view.find({ testId: 'complete-l2' }), null)
   await view.unmount()
 })
+
+const finishedRun = { ...status.runs[0], lease: 'l8', unit: 'u8', url: mr(8), status: 'finished', outcome: 'succeeded' }
+
+test('the check of a completed run closes its session with no confirmation', async () => {
+  const closes: unknown[] = []
+  const view = await mount(panel, { host: host({ 'inbox.status': () => ({ ...status, runs: [finishedRun] }), 'inbox.close': (input) => (closes.push(input), { ok: true }) }) })
+  await view.press({ testId: 'toggle-finished' })
+  assert.equal(view.find({ testId: 'stop-l8' }), null)
+  await view.press({ testId: 'close-l8' })
+  assert.deepEqual(closes, [{ lease: 'l8' }])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('a completed run whose session closed offers no close', async () => {
+  const view = await mount(panel, { host: host({ 'inbox.status': () => ({ ...status, runs: [{ ...finishedRun, session_open: false }] }) }) })
+  await view.press({ testId: 'toggle-finished' })
+  assert.equal(view.find({ testId: 'close-l8' }), null)
+  assert.equal(view.find({ testId: 'stop-l8' }), null)
+  await view.unmount()
+})
+
+test('only a completed run offers Close session', async () => {
+  const view = await mount(panel, { host: host() })
+  assert.equal(view.find({ label: 'Close session' }), null)
+  await view.unmount()
+})

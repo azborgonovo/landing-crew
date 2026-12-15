@@ -221,4 +221,5 @@ The panel and the CLI call the Engine API through `landing-crew api <call> [json
 | `retry` | `unit`, a unit at `DEPLOYED` or `VERIFYING` | `event` |
 | `stop` | `lease` | `event` |
 | `complete` | `lease`, a run with the status `review` | `event` |
+| `close` | `lease`, a run with the status `finished` | `event` |
 | `repair_runtime` | none | `event` |

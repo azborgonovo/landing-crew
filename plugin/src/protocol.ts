@@ -63,7 +63,7 @@ export interface Status {
 
 declare module 'orca' {
   interface PluginPanelEvents {
-    /** The engine status changed: a tick ran, or the engine took an answer, a stop, a completion or a retry. */
+    /** The engine status changed: a tick ran, or the engine took an answer, a stop, a completion, a close or a retry. */
     'inbox.changed': Record<string, never>
   }
   interface PluginRequests {
@@ -77,6 +77,8 @@ declare module 'orca' {
     'inbox.stop': { input: { lease: string }; output: { ok: boolean; error?: string } }
     /** Marks a run that waits for your review complete, through `landing-crew api complete`. */
     'inbox.complete': { input: { lease: string }; output: { ok: boolean; error?: string } }
+    /** Closes the session of a completed run, through `landing-crew api close`. */
+    'inbox.close': { input: { lease: string }; output: { ok: boolean; error?: string } }
     /** Starts one follow-only tick. The panel reloads when the tick rewrites the projections. */
     'inbox.follow': { output: { ok: boolean; error?: string } }
     /** Brings the Orca terminal of a run to the front. `closed` says that Orca no longer has the terminal. */

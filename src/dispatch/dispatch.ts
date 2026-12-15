@@ -236,7 +236,8 @@ class Runs {
       await this.closeIfInactive(lease, idle)
       return
     }
-    if (ms(this.now) - ms(idle) >= minutes(this.c.closeAfterIdleMin)) await this.close(lease, 'finished')
+    if (lease.closeRequested) await this.close(lease, 'you closed it after it finished')
+    else if (ms(this.now) - ms(idle) >= minutes(this.c.closeAfterIdleMin)) await this.close(lease, 'finished')
   }
 
   private async closeIfInactive(lease: Lease, since: Instant): Promise<void> {

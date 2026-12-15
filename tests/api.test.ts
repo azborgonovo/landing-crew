@@ -94,6 +94,16 @@ describe('Engine API behavior tests', () => {
     assert.match((await callApi(store, 'complete', { lease: 'l9' }) as { error: string }).error, /no open run/)
   })
 
+  test('close asks for the close of a completed run, and refuses any other run', async () => {
+    const store = await storeWith([recv('change.opened', { change: c }), runStarted('l1', c.ref, ['rebase'], []), runFinished('l1', 'succeeded'),
+      runStarted('l2', 'unit:other', ['rebase'], []), runStarted('l3', 'unit:third', ['address-comments'], []), runFinished('l3', 'succeeded', '', at(1), true)])
+    assert.deepEqual(await callApi(store, 'close', { lease: 'l1' }), { ok: true, event: 'run.close_requested' })
+    assert.deepEqual(store.read().at(-1)!.payload, { lease: 'l1' })
+    assert.match((await callApi(store, 'close', { lease: 'l2' }) as { error: string }).error, /its status is working/)
+    assert.match((await callApi(store, 'close', { lease: 'l3' }) as { error: string }).error, /its status is review/)
+    assert.match((await callApi(store, 'close', { lease: 'l9' }) as { error: string }).error, /no open run/)
+  })
+
   test('status gives each run the work item of its unit', async () => {
     const item = { key: 'PROJ-1', url: 'https://tracker.example/browse/PROJ-1', title: 'A thing' }
     const store = await storeWith([
