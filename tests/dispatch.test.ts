@@ -304,6 +304,21 @@ describe('Dispatch contract tests', () => {
     assert.deepEqual((await run({ events, now: at(391), runtime })).types, ['run.notified', 'notice.requested'])
   })
 
+  test('the same question after the run went on tells you again', async () => {
+    const runtime = new FakeRuntime()
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })]
+    const types: string[][] = []
+    for (const [i, state] of (['needs_input', 'needs_input', 'working', 'needs_input'] as const).entries()) {
+      runtime.polls.set('h-l1', { state, ...(state === 'needs_input' ? { question: { id: 'q1', text: 'Push the fix?' } } : {}) })
+      const r = await run({ events, now: at(i + 1), runtime })
+      events.push(...r.out)
+      types.push(r.types)
+    }
+    const asked = ['run.needs_input', 'notice.requested']
+    assert.deepEqual(types, [asked, [], ['run.resumed'], asked])
+    assert.equal(runViews(events)[0]!.status, 'needs_input')
+  })
+
   test('a second long time with no state of the run tells you again', async () => {
     const runtime = new FakeRuntime()
     const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })]

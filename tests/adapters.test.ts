@@ -363,20 +363,22 @@ describe('AgentRuntime adapter contract tests', () => {
   const toolResult = (toolUseResult: object) => ({ type: 'user', message: { content: [{ type: 'tool_result' }] }, toolUseResult })
   const shellStarts = toolResult({ backgroundTaskId: 'b1' })
   const agentStarts = toolResult({ isAsync: true, status: 'async_launched', agentId: 'a1' })
+  const monitorStarts = toolResult({ taskId: 'm1', timeoutMs: 300_000, persistent: false })
   const agentResumes = toolResult({ success: true, resumedAgentId: 'a1' })
   const ended = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>`
   const apiError = (uuid = 'e1') => says('API Error: The connection failed.', { uuid, isApiErrorMessage: true })
   const testsRun = says('The tests run in the background. If they pass, I will push.')
 
-  async function pollSession(records: object[], model: string, dir = tempDir(), report?: unknown) {
+  async function pollSession(records: object[], model: string, dir = tempDir(), report?: unknown, options: object = {}) {
     reportRun(dir, report)
     savedSession(dir, 'own', '/fix-failing-pipeline https://x', ...records)
-    return call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask(model)], pollBare, dir)
+    return call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask(model)], { ...pollBare, options: { ...pollBare.options, ...options } }, dir)
   }
 
   for (const [name, records] of [
     ['a background command', [shellStarts, testsRun]],
     ['a subagent', [agentStarts, testsRun]],
+    ['a monitor that sent an event', [monitorStarts, { type: 'queue-operation', content: '<task-notification>\n<task-id>m1</task-id>\n<summary>An event</summary>\n</task-notification>' }, testsRun]],
     ['a subagent that it resumed', [agentStarts, { type: 'queue-operation', content: ended('a1') }, agentResumes, testsRun]],
     ['one of two commands', [shellStarts, toolResult({ backgroundTaskId: 'b2' }), { type: 'user', message: { content: ended('b1') } }, testsRun]]
   ] as const) {
@@ -404,6 +406,39 @@ describe('AgentRuntime adapter contract tests', () => {
   test('a report that asks a question needs input while background work runs', async () => {
     const { answer } = await pollSession([shellStarts, testsRun], 'WAIT', tempDir(), { status: 'needs_input', question: 'Should I push?' })
     assert.equal(answer!.state, 'needs_input')
+  })
+
+  const later = new Date(Date.now() + 60_000).toISOString()
+
+  test('a reported question is old once the session started other work after it', async () => {
+    const asked = { status: 'needs_input', question: 'Should I push?' }
+    assert.equal((await pollSession([{ ...shellStarts, timestamp: later }, testsRun], 'WAIT', tempDir(), asked)).answer!.state, 'working')
+  })
+
+  test('a run that reports success but ends its last message with a question needs input', async () => {
+    const asked = says('Pushed. Do you want me to squash the commits?')
+    for (const records of [[asked], [shellStarts, asked]]) {
+      assert.equal((await pollSession(records, 'DONE', tempDir(), fixed)).answer!.state, 'needs_input')
+    }
+  })
+
+  test('a question that you answered does not keep a run that reports success open', async () => {
+    const records = [says('Should I push?'), { type: 'user', timestamp: new Date(0).toISOString(), message: { content: 'Yes' } }]
+    assert.equal((await pollSession(records, 'INPUT', tempDir(), fixed)).answer!.state, 'done')
+  })
+
+  test('work that never ends holds back a finished run for finish_hold_min only', async () => {
+    const said = (min: number) => says('I pushed the fix.', { timestamp: new Date(Date.now() - min * 60_000).toISOString() })
+    for (const report of [fixed, undefined]) {
+      const state = async (min: number) => (await pollSession([shellStarts, said(min)], 'DONE', tempDir(), report, { finish_hold_min: 90 })).answer!.state
+      assert.equal(await state(80), 'working')
+      assert.equal(await state(100), 'done')
+    }
+  })
+
+  test('a session that says it waits stays working after finish_hold_min', async () => {
+    const old = { ...testsRun, timestamp: new Date(0).toISOString() }
+    assert.equal((await pollSession([shellStarts, old], 'WAIT', tempDir(), undefined, { finish_hold_min: 90 })).answer!.state, 'working')
   })
 
   for (const [name, end] of [
@@ -445,6 +480,16 @@ describe('AgentRuntime adapter contract tests', () => {
     const id = async (records: object[]) => ((await pollSession(records, 'DONE')).answer!.question as { id: string }).id
     const typed = { type: 'user', message: { content: 'Continue' } }
     assert.notEqual(await id([apiError()]), await id([apiError(), typed, apiError('e2')]))
+  })
+
+  test('a usage limit is working, because Claude Code continues the session at the reset', async () => {
+    const limit = says('You hit your limit.', { uuid: 'e1', error: 'rate_limit', apiError: 'usage_limit_reached', isApiErrorMessage: true })
+    assert.equal((await pollSession([limit], 'INPUT')).answer!.state, 'working')
+  })
+
+  test('an expired login asks you to log in', async () => {
+    const expired = says('Login expired.', { uuid: 'e1', error: 'authentication_failed', isApiErrorMessage: true })
+    assert.match(((await pollSession([expired], 'DONE')).answer!.question as { text: string }).text, /Run \/login/)
   })
 
   test('an API error is working while background work can still wake the session', async () => {

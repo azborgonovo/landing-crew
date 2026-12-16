@@ -202,7 +202,8 @@ class Runs {
 
     if (poll.state === 'needs_input') {
       const q = poll.question ?? { id: 'waiting', text: 'a tool waits for you' }
-      if (!lease.needsInput.some((n) => n.id === q.id)) {
+      // A run that went on and then shows the same question again waits for you again.
+      if (!idleSince(lease) || !lease.needsInput.some((n) => n.id === q.id)) {
         this.out.push(envelope('run.needs_input', this.now, [`lease:${l.lease}`], {
           lease: l.lease, unit: l.unit, url: l.url, question_id: q.id, text: q.text, ...(q.summary ? { summary: q.summary } : {}), ...reportOf(poll)
         }))
