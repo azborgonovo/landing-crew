@@ -11,7 +11,7 @@ This document gives the requirements of landing-crew and every configuration key
 | Code host | GitLab, through `glab`. | Yes. Write an adapter for the CodeHost port. |
 | Tracker | Jira, through `twg`. Only the triage step uses it. | Yes. Write an adapter for the Tracker port, or turn triage off. |
 | Agent runtime | Orca, through `orca`. | Yes. Write an adapter for the AgentRuntime port. |
-| Agent | Claude Code. A `claude -p` call tells a finished run from a run that waits for you. | Partly. Set `outcome.pattern` to stop the `claude -p` call. |
+| Agent | Claude Code. A `claude -p` call tells a finished run from a run that waits for you or for its own work. | Partly. Set `outcome.pattern` to stop the `claude -p` call. |
 | Skills | The defaults name skills from [ai-skills](https://github.com/azborgonovo/ai-skills). | Yes. Set `run` of each step. |
 
 You need these tools on the `PATH`:
@@ -316,7 +316,7 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 | `maxRunning` | `3` | The most sessions at work at the same time. A session that waits for you does not count. |
 | `closeAfterIdleMin` | `30` | A finished session closes after this many minutes. An idle agent session in the work folder that no run owns closes after this many minutes with no output. |
 | `releaseLockAfterMin` | `1440` | A session that waits for you, or a session that waits for your review, closes after this many minutes with no activity. `0` keeps it open. |
-| `jobTimeoutMin` | `90` | A session that works longer sends one notification. |
+| `jobTimeoutMin` | `90` | A session that works longer sends one notification. The time starts again when the session resumes after a question or a finish. The wait for its own background work counts as work. |
 | `blockedNotifyMin` | `30` | A step that waits this long for your own work on the branch sends one notification. |
 | `decisionExpiryMin` | `1440` | A step that waits to start, with no answer, is skipped after this many minutes. |
 | `automationsWorktree` | `~/code/gitlab.automations` | The Orca worktree where sessions start. The plugin follows the agents in this folder. The report files of the runs go in its folder `.landing-crew/reports/`. |

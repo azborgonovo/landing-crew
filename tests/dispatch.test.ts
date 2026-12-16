@@ -280,6 +280,30 @@ describe('Dispatch contract tests', () => {
     assert.equal(runtime.ops('stop').length, 0)
   })
 
+  test('a session that works longer than jobTimeoutMin tells you once', async () => {
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'working' })
+    const late = await run({ events, now: at(91), runtime })
+    assert.deepEqual(late.types, ['run.notified', 'notice.requested'])
+    assert.deepEqual((await run({ events: [...events, ...late.out], now: at(200), runtime })).types, [])
+  })
+
+  test('a session that works again gets the full jobTimeoutMin, and tells you again when it hangs', async () => {
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'working' })
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })]
+    events.push(...(await run({ events, now: at(91), runtime })).out)
+    runtime.polls.set('h-l1', { state: 'needs_input', question: { id: 'q1', text: 'Push the fix?' } })
+    events.push(...(await run({ events, now: at(100), runtime })).out)
+    runtime.polls.set('h-l1', { state: 'working' })
+    const resumed = await run({ events, now: at(300), runtime })
+    assert.deepEqual(resumed.types, ['run.resumed'])
+    events.push(...resumed.out)
+    assert.deepEqual((await run({ events, now: at(389), runtime })).types, [])
+    assert.deepEqual((await run({ events, now: at(391), runtime })).types, ['run.notified', 'notice.requested'])
+  })
+
   test('a session that closes while it is at work tells you', async () => {
     const runtime = new FakeRuntime()
     runtime.polls.set('h-l1', { state: 'stopped' })

@@ -194,7 +194,7 @@ class Runs {
 
     if (poll.state === 'working') {
       if (idleSince(lease)) this.emit('run.resumed', lease, { lease: l.lease })
-      if (ms(this.now) - ms(lease.startedAt) > minutes(this.c.jobTimeoutMin)) {
+      else if (ms(this.now) - ms(lease.resumedAt ?? lease.startedAt) > minutes(this.c.jobTimeoutMin)) {
         this.once(lease, 'timeout', `Claude ${this.label(lease)} still running`, l.url ?? l.unit)
       }
       return

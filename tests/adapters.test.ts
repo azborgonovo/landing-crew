@@ -359,6 +359,114 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(second.answer!.state, 'done')
   })
 
+  const later = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
+  const says = (text: string, fields: object = {}) => ({ type: 'assistant', timestamp: later(0), message: { content: [{ type: 'text', text }] }, ...fields })
+  const toolResult = (toolUseResult: object) => ({ type: 'user', timestamp: later(0), message: { content: [{ type: 'tool_result' }] }, toolUseResult })
+  const shellStarts = toolResult({ backgroundTaskId: 'b1' })
+  const agentStarts = toolResult({ isAsync: true, status: 'async_launched', agentId: 'a1' })
+  const agentResumes = toolResult({ success: true, resumedAgentId: 'a1' })
+  const ended = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>`
+  const apiError = (error: string, uuid = 'e1') => says('API Error: The connection failed.', { uuid, error, isApiErrorMessage: true })
+  const testsRun = says('The tests run in the background. If they pass, I will push.')
+
+  async function pollSession(records: object[], model: string, dir = tempDir(), report?: unknown) {
+    reportRun(dir, report)
+    const file = savedSession(dir, 'own', '/fix-failing-pipeline https://x')
+    writeFileSync(file, [readFileSync(file, 'utf8'), ...records.map((r) => JSON.stringify(r))].join('\n'))
+    return call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask(model)], pollBare, dir)
+  }
+
+  for (const [name, records] of [
+    ['a background command', [shellStarts, testsRun]],
+    ['a subagent', [agentStarts, testsRun]],
+    ['a subagent that it resumed', [agentStarts, { type: 'queue-operation', content: ended('a1') }, agentResumes, testsRun]],
+    ['one of two commands', [shellStarts, toolResult({ backgroundTaskId: 'b2' }), { type: 'user', message: { content: ended('b1') } }, testsRun]]
+  ] as const) {
+    test(`a session that waits for ${name} is working`, async () => {
+      assert.equal((await pollSession([...records], 'WAIT')).answer!.state, 'working')
+    })
+  }
+
+  test('a session is working while its own work runs, even if the model calls its message finished', async () => {
+    assert.equal((await pollSession([shellStarts, testsRun], 'DONE')).answer!.state, 'working')
+  })
+
+  test('a question needs input while background work runs', async () => {
+    const { answer } = await pollSession([shellStarts, says('The tests run. Do you want me to squash the commits?')], 'INPUT')
+    assert.equal(answer!.state, 'needs_input')
+  })
+
+  test('a message that ends in a question needs input, even if the model calls it finished', async () => {
+    const asked = says('I checked the change. The draft comment is above.\n\n**Do you want me to post it?**')
+    for (const records of [[asked], [shellStarts, asked]]) {
+      assert.equal((await pollSession(records, 'DONE')).answer!.state, 'needs_input')
+    }
+  })
+
+  test('a report that asks a question needs input while background work runs', async () => {
+    const { answer } = await pollSession([shellStarts, testsRun], 'WAIT', tempDir(), { status: 'needs_input', question: 'Should I push?' })
+    assert.equal(answer!.state, 'needs_input')
+  })
+
+  for (const [name, end] of [
+    ['a queued notification', { type: 'queue-operation', operation: 'enqueue', content: ended('b1') }],
+    ['a notification in the turn', { type: 'attachment', attachment: { type: 'queued_command', prompt: ended('b1') } }],
+    ['a notification that starts a turn', { type: 'user', message: { content: ended('b1') } }],
+    ['a stop by the agent', toolResult({ message: 'Successfully stopped task: b1', task_id: 'b1', task_type: 'local_bash' })]
+  ] as const) {
+    test(`a session that says it waits needs input when its work ended with ${name}`, async () => {
+      assert.equal((await pollSession([shellStarts, end, testsRun], 'WAIT')).answer!.state, 'needs_input')
+    })
+  }
+
+  test('a session that says it waits needs input when its saved session shows no work', async () => {
+    assert.equal((await pollSession([testsRun], 'WAIT')).answer!.state, 'needs_input')
+  })
+
+  test('a failed outcome call needs input while background work runs', async () => {
+    const dir = tempDir()
+    const { answer } = await pollSession([shellStarts, testsRun], 'gibberish', dir)
+    assert.equal(answer!.state, 'needs_input')
+  })
+
+  test('a finished report is done when no work runs', async () => {
+    assert.equal((await pollSession([says('I pushed the fix.')], 'DONE')).answer!.state, 'done')
+  })
+
+  test('an API error needs you once, says what to do, and calls no model', async () => {
+    const dir = tempDir()
+    const first = await pollSession([says('I will push.'), apiError('server_error')], 'DONE', dir)
+    const again = await pollSession([says('I will push.'), apiError('server_error')], 'DONE', dir)
+    const question = first.answer!.question as { id: string; text: string }
+    assert.equal(first.answer!.state, 'needs_input')
+    assert.match(question.text, /^The session stopped on an error.*API Error: The connection failed\./)
+    assert.deepEqual(again.answer!.question, question)
+    assert.equal(modelCalls(again.calls), 0)
+  })
+
+  test('a second API error after you continue the session is a new question', async () => {
+    const id = async (records: object[]) => ((await pollSession(records, 'DONE')).answer!.question as { id: string }).id
+    const typed = { type: 'user', timestamp: later(0), message: { content: 'Continue' } }
+    assert.notEqual(await id([apiError('server_error')]), await id([apiError('server_error'), typed, apiError('server_error', 'e2')]))
+  })
+
+  test('an API error is working while background work can still wake the session', async () => {
+    assert.equal((await pollSession([shellStarts, apiError('server_error')], 'INPUT')).answer!.state, 'working')
+  })
+
+  test('an API error that the session went on from does not count', async () => {
+    assert.equal((await pollSession([apiError('server_error'), says('I pushed the fix.')], 'DONE')).answer!.state, 'done')
+  })
+
+  test('the adapter finds the saved session of a plugin command, which Claude saves with the plugin name', async () => {
+    const dir = tempDir()
+    rememberRun(dir, 'terminal:t1', '/verify-prod-change https://x')
+    const file = savedSession(dir, 'own', '<command-name>/my-plugin:verify-prod-change</command-name>\n<command-args>https://x</command-args>')
+    writeFileSync(file, [readFileSync(file, 'utf8'), JSON.stringify(agentStarts), JSON.stringify(testsRun)].join('\n'))
+    const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('WAIT')], pollBare, dir)
+    assert.equal(answer!.state, 'working')
+  })
+
   /** A run whose spec names a report file, with `report` written to it: a string as it is, an object as JSON, or no file. */
   function reportRun(dir: string, report?: unknown): string {
     const path = join(dir, 'report.json')

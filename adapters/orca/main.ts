@@ -195,6 +195,12 @@ async function asks(id: string, words: string, context: string, o: Options, repo
   return { state: 'needs_input', question: { id, text: clip(words), ...(summary ? { summary } : {}) }, ...(report ? { report } : {}) }
 }
 
+/** Claude Code already retried, and nothing wakes the session again, so a person must continue it. */
+const asksAfterError = (handle: string, error: Json) => ({
+  state: 'needs_input',
+  question: { id: `error:${hash(handle + String(error.uuid))}`, text: clip(`The session stopped on an error. Type "continue" in it to go on. ${agentText(error)}`) }
+})
+
 async function finishes(id: string, outcome: string, evidence: string, context: string, o: Options, report?: RunReport): Promise<unknown> {
   const summary = evidence ? await summarize(id, context, o) : null
   return { state: 'done', outcome, evidence, ...(summary ? { summary } : {}), ...(report ? { report } : {}) }
@@ -209,6 +215,9 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   let saved: Json[] | null | undefined
   const records = () => (saved === undefined ? (saved = savedRecords(`terminal:${handle}`)) : saved)
   const savedMessage = () => { const r = records(); return r ? lastAgentText(r) : null }
+  const working = runningWork(records() ?? []).size > 0
+  const error = apiError(records() ?? [])
+  if (error) return working ? { state: 'working' } : asksAfterError(handle, error)
   const ask = (words: string) => asks(`idle:${key}`, words, summaryContext(`terminal:${handle}`, words, records()), o)
   const finish = (outcome: string, words: string) => finishes(`done:${key}`, outcome, words, summaryContext(`terminal:${handle}`, words, records()), o)
   if (o.outcome_pattern) {
@@ -227,16 +236,20 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
   // A changed prompt can give another verdict, so it starts a new cache entry.
   const verdictKey = hash(handle + readFileSync(o.outcome_prompt_file, 'utf8') + input)
   const cache = readCache(OUTCOME_CACHE)
-  let verdict = cache[verdictKey]
+  // The model can miss a question under a long report.
+  let verdict = endsInQuestion(input) ? 'INPUT' : cache[verdictKey]
   if (!verdict) {
     // A failed call counts as a question, so a run never closes on a guess.
     const ask = async () => { const r = await askModel(o, o.outcome_prompt_file, input, 120_000); return r.code === 0 ? r.stdout.trim() : 'FAILED' }
     const first = await ask()
+    const clear = first === 'DONE' || first === 'WAIT'
     // The model sometimes calls a finished report a question. Only an INPUT that it gives twice stays, so the next poll can ask again.
-    const sure = first === 'DONE' || (first === 'INPUT' && (await ask()) === 'INPUT')
-    verdict = first === 'DONE' ? 'DONE' : 'INPUT'
+    const sure = clear || (first === 'INPUT' && (await ask()) === 'INPUT')
+    verdict = clear ? first : 'INPUT'
     if (sure) writeCache(OUTCOME_CACHE, cache, verdictKey, verdict)
   }
+  // The end of background work wakes the session. A DONE here would close the session before that.
+  if (working && verdict !== 'INPUT') return { state: 'working' }
   const words = lastWords(screen, savedMessage)
   if (verdict === 'DONE') return finish('succeeded', clip(words))
   return ask(words)
@@ -339,13 +352,16 @@ function forget<T>(handle: string, answer: T): T {
   return answer
 }
 
+/** Claude saves the command `/name` of a plugin as `/plugin:name`. */
+const withoutPlugin = (prompt: string): string => prompt.replace(/^\/[\w-]+:/, '/')
+
 /** The saved Claude sessions of a run, found by their first prompt. */
 function sessionFiles(handle: string, run: RunRecord): string[] {
   const project = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'projects', run.workdir.replace(/[^A-Za-z0-9]/g, '-'))
   const [kind, id] = split(handle)
   // A worker's first prompt is Orca's brief, which names its dispatch.
   const brief = new RegExp(`--dispatch-id ${id.replace(/[^\w-]/g, '')}(?![\\w-])`)
-  const mine = (prompt: string) => (kind === 'worker' ? brief.test(prompt) : prompt === run.spec)
+  const mine = (prompt: string) => (kind === 'worker' ? brief.test(prompt) : prompt === run.spec || withoutPlugin(prompt) === run.spec)
   const files = existsSync(project) ? readdirSync(project).filter((f) => f.endsWith('.jsonl')).map((f) => join(project, f)) : []
   return files.filter((f) => {
     const prompt = firstPrompt(f)
@@ -390,6 +406,30 @@ function userText(record: Json): string | null {
 
 const lastAgentText = (records: Json[]): string | null =>
   records.map(agentText).findLast((t) => t !== null) ?? null
+
+/** True when the last line of the text ends in a question mark, with or without Markdown marks after it. */
+const endsInQuestion = (text: string): boolean => /\?[\s*_`"')\]]*$/.test(text)
+
+/** The API error that the session stopped on, or null when the agent or the user said something after it. */
+function apiError(records: Json[]): Json | null {
+  const last = records.findLast((r) => agentText(r) !== null || userText(r) !== null)
+  return last?.isApiErrorMessage === true ? last : null
+}
+
+/** The ids of the background commands and subagents that the session started, and that did not end yet. */
+function runningWork(records: Json[]): Set<string> {
+  const running = new Set<string>()
+  for (const record of records) {
+    const result = record.toolUseResult
+    const started = result?.backgroundTaskId ?? (result?.isAsync === true ? result.agentId : result?.resumedAgentId)
+    if (started) running.add(String(started))
+    if (result?.task_id) running.delete(String(result.task_id))
+    const notice = record.content ?? record.attachment?.prompt ?? record.message?.content
+    if (typeof notice !== 'string' || !notice.includes('<task-notification>')) continue
+    for (const [, id] of notice.matchAll(/<task-id>([^<]*)<\/task-id>/g)) running.delete(id!)
+  }
+  return running
+}
 
 const TURNS_CHARS = 6000
 

@@ -223,7 +223,7 @@ The loop sends each `notice.requested` event of a tick to the notify port. The `
 A step cannot turn off these notifications about the health of the engine or of a unit:
 
 - The runtime answered in an unknown shape, and the engine stopped all starts.
-- A run works longer than `jobTimeoutMin`, or the runtime gives no state of the run for that long.
+- A run works longer than `jobTimeoutMin` since it started or last resumed, or the runtime gives no state of the run for that long. A session that waits for its own background work counts as at work.
 - The runtime lost a run, or a run closes after `releaseLockAfterMin` with no activity.
 - The runtime cannot close a session.
 - You close a session while it is at work.

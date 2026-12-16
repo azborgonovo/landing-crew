@@ -90,7 +90,7 @@ When the panel loads, the plugin asks Orca which terminals are open. If Orca doe
 
 ## Answer the agents
 
-An agent that needs you asks in its own session, and you get a notification. The panel marks the agent "Needs you". Press "Open session", and answer in the session.
+An agent that needs you asks in its own session, and you get a notification. The panel marks the agent "Needs you". Press "Open session", and answer in the session. If the question starts with "The session stopped on an error", type "continue" in the session.
 
 A step that asks first waits to start under "Stuck units". Press "Start" or "Skip" in the panel, or run `landing-crew decisions`, then `landing-crew answer <card> run` or `skip`. A step with no answer is skipped after `decisionExpiryMin`.
 
