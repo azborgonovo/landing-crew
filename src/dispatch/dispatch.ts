@@ -88,7 +88,7 @@ export function specFor(kinds: string[], url: string, config: DispatchConfig, in
 
 /** The sentence that asks the agent of a run for its report. */
 export const reportRequest = (path: string): string =>
-  `Each time you stop, write a JSON report to ${path}: {"status": "succeeded", "failed" or "needs_input", ` +
+  `Each time you stop, except to wait for your own background work, write a JSON report to ${path}: {"status": "succeeded", "failed" or "needs_input", ` +
   '"question": "what you ask, only for needs_input", ' +
   '"evidence": [{"label": "a name", "url": "a link"}], "facts": {"a name": "a text value"}}. Leave out evidence and facts when you have none.'
 

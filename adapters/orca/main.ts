@@ -140,14 +140,13 @@ const clip = (text: string): string => {
 }
 
 /** What the agent in a terminal last said, for a person: Claude's recap, else its last saved message, else its last message on the screen. */
-function lastWords(lines: string[], saved: () => string | null): string {
+function lastWords(lines: string[], saved: string | null): string {
   const recap = lines.findLastIndex((l) => l.startsWith(RECAP))
   const message = lines.findLastIndex((l) => l.startsWith('⏺ ') && !l.startsWith('⏺ Agent "'))
   if (recap > message) {
     return block(lines, recap).join(' ').slice(RECAP.length).replace(/\(turn off recaps in \/config\)\s*$/, '')
   }
-  const last = saved()
-  if (last) return last
+  if (saved) return saved
   return message >= 0 ? block(lines, message).join(' ').replace(/^⏺\s*/, '') : (lines.at(-1) ?? '')
 }
 
@@ -196,10 +195,8 @@ async function asks(id: string, words: string, context: string, o: Options, repo
 }
 
 /** Claude Code already retried, and nothing wakes the session again, so a person must continue it. */
-const asksAfterError = (handle: string, error: Json) => ({
-  state: 'needs_input',
-  question: { id: `error:${hash(handle + String(error.uuid))}`, text: clip(`The session stopped on an error. Type "continue" in it to go on. ${agentText(error)}`) }
-})
+const asksAfterError = (handle: string, error: Json, o: Options): Promise<unknown> =>
+  asks(`error:${hash(handle + String(error.uuid))}`, `The session stopped on an error. Type "continue" in it to go on. ${agentText(error)}`, '', o)
 
 async function finishes(id: string, outcome: string, evidence: string, context: string, o: Options, report?: RunReport): Promise<unknown> {
   const summary = evidence ? await summarize(id, context, o) : null
@@ -207,19 +204,16 @@ async function finishes(id: string, outcome: string, evidence: string, context: 
 }
 
 /** Claude stops the same way after a question and after a finished task, so the end of the terminal tells them apart. */
-async function bareOutcome(handle: string, o: Options): Promise<unknown> {
+async function bareOutcome(handle: string, records: Json[] | null, working: boolean, o: Options): Promise<unknown> {
   const screen = (await tail(handle, 300)).filter((l) => l.trim() !== '' && !CHROME.test(l)).slice(-60)
   // The footer and the recap change while the session waits, so the key leaves them out, and one question stays one question.
   const lines = withoutRecap(screen)
   const key = hash(handle + lines.join('\n'))
-  let saved: Json[] | null | undefined
-  const records = () => (saved === undefined ? (saved = savedRecords(`terminal:${handle}`)) : saved)
-  const savedMessage = () => { const r = records(); return r ? lastAgentText(r) : null }
-  const working = runningWork(records() ?? []).size > 0
-  const error = apiError(records() ?? [])
-  if (error) return working ? { state: 'working' } : asksAfterError(handle, error)
-  const ask = (words: string) => asks(`idle:${key}`, words, summaryContext(`terminal:${handle}`, words, records()), o)
-  const finish = (outcome: string, words: string) => finishes(`done:${key}`, outcome, words, summaryContext(`terminal:${handle}`, words, records()), o)
+  const savedMessage = records && lastAgentText(records)
+  const ask = (words: string) => asks(`idle:${key}`, words, summaryContext(`terminal:${handle}`, words, records), o)
+  // The end of background work wakes the session, so a finish here would close it too early.
+  const finish = async (outcome: string, words: string) =>
+    working ? { state: 'working' } : finishes(`done:${key}`, outcome, words, summaryContext(`terminal:${handle}`, words, records), o)
   if (o.outcome_pattern) {
     const pattern = new RegExp(o.outcome_pattern)
     for (const line of [...lines].reverse()) {
@@ -232,7 +226,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
     }
   }
   // The tool output on the screen above a finished report reads to the model as an open problem.
-  const input = savedMessage() ?? lines.join('\n')
+  const input = savedMessage ?? lines.join('\n')
   // A changed prompt can give another verdict, so it starts a new cache entry.
   const verdictKey = hash(handle + readFileSync(o.outcome_prompt_file, 'utf8') + input)
   const cache = readCache(OUTCOME_CACHE)
@@ -248,8 +242,7 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
     verdict = clear ? first : 'INPUT'
     if (sure) writeCache(OUTCOME_CACHE, cache, verdictKey, verdict)
   }
-  // The end of background work wakes the session. A DONE here would close the session before that.
-  if (working && verdict !== 'INPUT') return { state: 'working' }
+  if (verdict === 'WAIT' && working) return { state: 'working' }
   const words = lastWords(screen, savedMessage)
   if (verdict === 'DONE') return finish('succeeded', clip(words))
   return ask(words)
@@ -259,19 +252,18 @@ async function bareOutcome(handle: string, o: Options): Promise<unknown> {
  * The report that the agent wrote to the report path of its run, or null when the file is missing or
  * not valid, or when you typed in the session after it, because then it describes an earlier stop.
  */
-function readReport(handle: string): RunReport | null {
+function readReport(handle: string, records: Json[]): RunReport | null {
   const path = runs()[handle]?.report_path
   if (!path || !existsSync(path)) return null
   let report: unknown
   try { report = JSON.parse(readFileSync(path, 'utf8')) } catch { return null }
-  return isReport(report) && !typedSince(handle, statSync(path).mtimeMs) ? report : null
+  return isReport(report) && !typedSince(records, statSync(path).mtimeMs) ? report : null
 }
 
-const typedSince = (handle: string, atMs: number): boolean =>
-  (savedRecords(handle) ?? []).some((r) => userText(r) !== null && Date.parse(String(r.timestamp)) > atMs)
+const typedSince = (records: Json[], atMs: number): boolean =>
+  records.some((r) => userText(r) !== null && Date.parse(String(r.timestamp)) > atMs)
 
-function fromReport(handle: string, report: RunReport, o: Options): Promise<unknown> {
-  const records = savedRecords(handle)
+function fromReport(handle: string, report: RunReport, records: Json[] | null, o: Options): Promise<unknown> {
   if (report.status === 'needs_input') {
     const question = report.question!
     return asks(`report:${hash(handle + question)}`, question, summaryContext(handle, question, records), o, report)
@@ -291,6 +283,19 @@ const waitIdle = (handle: string): Promise<Json> =>
 
 const waitsOnTool = (t: Json) => ({ state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(t.agentWait))}`, text: 'a tool waits for you' } })
 
+/** The state of a session that ended its turn. A reported question always wins. */
+async function idleState(handle: string, o: Options): Promise<unknown> {
+  const run = `terminal:${handle}`
+  const records = savedRecords(run)
+  const report = readReport(run, records ?? [])
+  if (report?.status === 'needs_input') return fromReport(run, report, records, o)
+  const working = hasRunningWork(records ?? [])
+  const error = apiError(records ?? [])
+  if (working && (report || error)) return { state: 'working' }
+  if (error) return asksAfterError(handle, error, o)
+  return report ? fromReport(run, report, records, o) : bareOutcome(handle, records, working, o)
+}
+
 async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   const show = await orca(['terminal', 'show', '--terminal', handle])
   if (isGone(show)) return forget(`terminal:${handle}`, { state: 'stopped' })
@@ -299,10 +304,7 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   // A terminal whose tab the user closed still runs, so it keeps its state and waits for the user like any other.
   if (t.agentWait != null) return waitsOnTool(t)
   const wait = await waitIdle(handle)
-  if (wait.ok !== false) {
-    const report = readReport(`terminal:${handle}`)
-    return report ? fromReport(`terminal:${handle}`, report, o) : bareOutcome(handle, o)
-  }
+  if (wait.ok !== false) return idleState(handle, o)
   switch (wait.error?.code) {
     case 'timeout': return { state: 'working' }
     case 'terminal_handle_stale': return forget(`terminal:${handle}`, { state: 'stopped' })
@@ -416,8 +418,8 @@ function apiError(records: Json[]): Json | null {
   return last?.isApiErrorMessage === true ? last : null
 }
 
-/** The ids of the background commands and subagents that the session started, and that did not end yet. */
-function runningWork(records: Json[]): Set<string> {
+/** True while a background command or a subagent that the session started did not end. */
+function hasRunningWork(records: Json[]): boolean {
   const running = new Set<string>()
   for (const record of records) {
     const result = record.toolUseResult
@@ -428,7 +430,7 @@ function runningWork(records: Json[]): Set<string> {
     if (typeof notice !== 'string' || !notice.includes('<task-notification>')) continue
     for (const [, id] of notice.matchAll(/<task-id>([^<]*)<\/task-id>/g)) running.delete(id!)
   }
-  return running
+  return running.size > 0
 }
 
 const TURNS_CHARS = 6000

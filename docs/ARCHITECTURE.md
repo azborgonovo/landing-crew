@@ -182,7 +182,7 @@ Dispatch takes a lease on a unit for each run. A unit has one lease at a time. E
 - A kind whose `session` is `alone` or `bare` runs alone. A review is `bare`, because its skill starts only from a bare slash command.
 - The chain stops at the first kind that must run alone. That kind waits for a later run.
 
-Dispatch adds one sentence to the spec of each run that is not `bare`. The sentence asks the agent to write a report to a file each time it stops. The wiring puts the files in the folder `.landing-crew/reports/` of the work folder, and the name of each file is the lease of the run. The runtime reads the report, and the events of the run keep it. [PORTS.md](PORTS.md#agentruntime) gives the fields of a report.
+Dispatch adds one sentence to the spec of each run that is not `bare`. The sentence asks the agent to write a report to a file each time it stops, except when it waits for its own background work. The wiring puts the files in the folder `.landing-crew/reports/` of the work folder, and the name of each file is the lease of the run. The runtime reads the report, and the events of the run keep it. [PORTS.md](PORTS.md#agentruntime) gives the fields of a report.
 
 Dispatch does not start a run in these conditions:
 

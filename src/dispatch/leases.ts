@@ -61,7 +61,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
       case 'run.resumed': if (lease) { lease.resumedAt = e.at; lease.closeRequested = false; lease.notified.delete('timeout') } break
       case 'run.completed': if (lease) lease.completedAt = e.at; break
       case 'run.unknown': if (lease) lease.unknownSince = e.at; break
-      case 'run.known': if (lease) lease.unknownSince = null; break
+      case 'run.known': if (lease) { lease.unknownSince = null; lease.notified.delete('unknown') } break
       case 'run.notified': lease?.notified.add(String(p.what)); break
       case 'run.stop_requested': if (lease) lease.stopRequested = true; break
       case 'run.close_requested': if (lease) lease.closeRequested = true; break

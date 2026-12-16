@@ -304,6 +304,22 @@ describe('Dispatch contract tests', () => {
     assert.deepEqual((await run({ events, now: at(391), runtime })).types, ['run.notified', 'notice.requested'])
   })
 
+  test('a second long time with no state of the run tells you again', async () => {
+    const runtime = new FakeRuntime()
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url })]
+    const tick = async (state: 'unknown' | 'working', min: number) => {
+      runtime.polls.set('h-l1', { state })
+      const r = await run({ events, now: at(min), runtime })
+      events.push(...r.out)
+      return r.types
+    }
+    await tick('unknown', 1)
+    assert.deepEqual(await tick('unknown', 92), ['run.notified', 'notice.requested'])
+    await tick('working', 93)
+    await tick('unknown', 94)
+    assert.deepEqual(await tick('unknown', 185), ['run.notified', 'notice.requested'])
+  })
+
   test('a session that closes while it is at work tells you', async () => {
     const runtime = new FakeRuntime()
     runtime.polls.set('h-l1', { state: 'stopped' })

@@ -359,20 +359,18 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(second.answer!.state, 'done')
   })
 
-  const later = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
-  const says = (text: string, fields: object = {}) => ({ type: 'assistant', timestamp: later(0), message: { content: [{ type: 'text', text }] }, ...fields })
-  const toolResult = (toolUseResult: object) => ({ type: 'user', timestamp: later(0), message: { content: [{ type: 'tool_result' }] }, toolUseResult })
+  const says = (text: string, fields: object = {}) => ({ type: 'assistant', message: { content: [{ type: 'text', text }] }, ...fields })
+  const toolResult = (toolUseResult: object) => ({ type: 'user', message: { content: [{ type: 'tool_result' }] }, toolUseResult })
   const shellStarts = toolResult({ backgroundTaskId: 'b1' })
   const agentStarts = toolResult({ isAsync: true, status: 'async_launched', agentId: 'a1' })
   const agentResumes = toolResult({ success: true, resumedAgentId: 'a1' })
   const ended = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n</task-notification>`
-  const apiError = (error: string, uuid = 'e1') => says('API Error: The connection failed.', { uuid, error, isApiErrorMessage: true })
+  const apiError = (uuid = 'e1') => says('API Error: The connection failed.', { uuid, isApiErrorMessage: true })
   const testsRun = says('The tests run in the background. If they pass, I will push.')
 
   async function pollSession(records: object[], model: string, dir = tempDir(), report?: unknown) {
     reportRun(dir, report)
-    const file = savedSession(dir, 'own', '/fix-failing-pipeline https://x')
-    writeFileSync(file, [readFileSync(file, 'utf8'), ...records.map((r) => JSON.stringify(r))].join('\n'))
+    savedSession(dir, 'own', '/fix-failing-pipeline https://x', ...records)
     return call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask(model)], pollBare, dir)
   }
 
@@ -424,8 +422,7 @@ describe('AgentRuntime adapter contract tests', () => {
   })
 
   test('a failed outcome call needs input while background work runs', async () => {
-    const dir = tempDir()
-    const { answer } = await pollSession([shellStarts, testsRun], 'gibberish', dir)
+    const { answer } = await pollSession([shellStarts, testsRun], 'gibberish')
     assert.equal(answer!.state, 'needs_input')
   })
 
@@ -435,8 +432,8 @@ describe('AgentRuntime adapter contract tests', () => {
 
   test('an API error needs you once, says what to do, and calls no model', async () => {
     const dir = tempDir()
-    const first = await pollSession([says('I will push.'), apiError('server_error')], 'DONE', dir)
-    const again = await pollSession([says('I will push.'), apiError('server_error')], 'DONE', dir)
+    const first = await pollSession([says('I will push.'), apiError()], 'DONE', dir)
+    const again = await pollSession([says('I will push.'), apiError()], 'DONE', dir)
     const question = first.answer!.question as { id: string; text: string }
     assert.equal(first.answer!.state, 'needs_input')
     assert.match(question.text, /^The session stopped on an error.*API Error: The connection failed\./)
@@ -446,23 +443,29 @@ describe('AgentRuntime adapter contract tests', () => {
 
   test('a second API error after you continue the session is a new question', async () => {
     const id = async (records: object[]) => ((await pollSession(records, 'DONE')).answer!.question as { id: string }).id
-    const typed = { type: 'user', timestamp: later(0), message: { content: 'Continue' } }
-    assert.notEqual(await id([apiError('server_error')]), await id([apiError('server_error'), typed, apiError('server_error', 'e2')]))
+    const typed = { type: 'user', message: { content: 'Continue' } }
+    assert.notEqual(await id([apiError()]), await id([apiError(), typed, apiError('e2')]))
   })
 
   test('an API error is working while background work can still wake the session', async () => {
-    assert.equal((await pollSession([shellStarts, apiError('server_error')], 'INPUT')).answer!.state, 'working')
+    assert.equal((await pollSession([shellStarts, apiError()], 'INPUT')).answer!.state, 'working')
+  })
+
+  test('a run that reports success is working while its own work runs, and needs you after an API error', async () => {
+    const reported = async (record: object) => (await pollSession([record, apiError()], 'DONE', tempDir(), fixed)).answer!.state
+    assert.equal((await pollSession([shellStarts, testsRun], 'DONE', tempDir(), fixed)).answer!.state, 'working')
+    assert.equal(await reported(shellStarts), 'working')
+    assert.equal(await reported(testsRun), 'needs_input')
   })
 
   test('an API error that the session went on from does not count', async () => {
-    assert.equal((await pollSession([apiError('server_error'), says('I pushed the fix.')], 'DONE')).answer!.state, 'done')
+    assert.equal((await pollSession([apiError(), says('I pushed the fix.')], 'DONE')).answer!.state, 'done')
   })
 
   test('the adapter finds the saved session of a plugin command, which Claude saves with the plugin name', async () => {
     const dir = tempDir()
     rememberRun(dir, 'terminal:t1', '/verify-prod-change https://x')
-    const file = savedSession(dir, 'own', '<command-name>/my-plugin:verify-prod-change</command-name>\n<command-args>https://x</command-args>')
-    writeFileSync(file, [readFileSync(file, 'utf8'), JSON.stringify(agentStarts), JSON.stringify(testsRun)].join('\n'))
+    savedSession(dir, 'own', '<command-name>/my-plugin:verify-prod-change</command-name>\n<command-args>https://x</command-args>', agentStarts, testsRun)
     const { answer } = await call('orca', 'orca,claude', [terminal({}), idle, screen(finished), ask('WAIT')], pollBare, dir)
     assert.equal(answer!.state, 'working')
   })
@@ -749,11 +752,11 @@ describe('AgentRuntime adapter contract tests', () => {
   })
 
   /** A saved Claude session of the work folder, and the run that the adapter remembers for a handle. */
-  function savedSession(dir: string, name: string, firstPrompt: string): string {
+  function savedSession(dir: string, name: string, firstPrompt: string, ...records: object[]): string {
     const project = join(dir, 'claude', 'projects', '-work-automations')
     mkdirSync(project, { recursive: true })
     const file = join(project, `${name}.jsonl`)
-    writeFileSync(file, [{ type: 'summary' }, { type: 'user', message: { content: firstPrompt } }].map((r) => JSON.stringify(r)).join('\n'))
+    writeFileSync(file, [{ type: 'summary' }, { type: 'user', message: { content: firstPrompt } }, ...records].map((r) => JSON.stringify(r)).join('\n'))
     return file
   }
   function rememberRun(dir: string, handle: string, spec: string, reportPath?: string): void {
