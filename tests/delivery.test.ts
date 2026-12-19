@@ -378,6 +378,26 @@ describe('Delivery behavior tests', () => {
     })
   })
 
+  test('a merge or close of an MR in review closes its review unit, and no review is planned', () => {
+    const theirs = change({ n: 7, mine: false })
+    const unit = `review:${theirs.ref}`
+    const request = recv('review.requested', { change: theirs }, { received: at(0) })
+    const ended = [
+      merged(theirs, 1),
+      recv('change.closed', { change: theirs }, { received: at(1) })
+    ]
+    for (const end of ended) {
+      const events = [request, end]
+      assert.equal(stateOf(events, unit, at(2)).state, 'CLOSED')
+      assert.deepEqual(kinds(plan(events, at(2))), [])
+    }
+  })
+
+  test('a merge of an MR that is not yours and has no review request makes no unit', () => {
+    const theirs = change({ n: 7, mine: false })
+    assert.deepEqual([...buildModel([merged(theirs, 1)], cfg).units.keys()], [])
+  })
+
   test('a review request plans one review, and comments without unresolved threads are skipped', () => {
     assert.deepEqual(kinds(planOf('a review request')), ['review'])
     const out = planOf('a review with no unresolved threads')

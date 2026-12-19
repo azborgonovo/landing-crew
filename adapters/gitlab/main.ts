@@ -38,6 +38,7 @@ interface Signal {
 
 const now = new Date().toISOString()
 const SEVEN_DAYS_MS = 7 * 24 * 3600 * 1000
+const sevenDaysAgo = () => new Date(Date.now() - SEVEN_DAYS_MS).toISOString()
 
 async function api(path: string, paginate = false): Promise<any> {
   const args = ['api', ...(paginate ? ['--paginate'] : []), path]
@@ -155,9 +156,22 @@ class Poll {
     for (const gone of this.cursor.open.filter((o) => !still.has(o.ref))) {
       const mr: Json = await api(`projects/${gone.pid}/merge_requests/${gone.iid}`)
       if (mr.state !== 'closed') continue
-      const change = changeOf(mr, true)
-      this.add('change.closed', `${change.ref}:closed`, [change.ref], this.actor(mr.closed_by?.username), utc(mr.closed_at, now), { change })
+      this.addClosed(mr, true, 'closed')
     }
+  }
+
+  addClosed(mr: Json, mine: boolean, suffix: string): void {
+    const change = changeOf(mr, mine)
+    this.add('change.closed', `${change.ref}:${suffix}`, [change.ref], this.actor(mr.closed_by?.username), utc(mr.closed_at, now), { change })
+  }
+
+  /** Reports the merge of an MR and returns its merged commit. */
+  addMerged(mr: Json, mine: boolean, suffix: string): string | undefined {
+    const change = changeOf(mr, mine)
+    const sha = [mr.merge_commit_sha, mr.squash_commit_sha, mr.sha].find((s) => s)
+    this.add('change.merged', `${change.ref}:${suffix}`, [change.ref, `commit:${sha}`], this.actor(mr.merged_by?.username), utc(mr.merged_at, now),
+      { change, sha, merged_at: utc(mr.merged_at, now) })
+    return sha
   }
 
   async rebase(mrs: Json[]): Promise<void> {
@@ -264,6 +278,16 @@ class Poll {
       const change = changeOf({ ...target, web_url: todo.target_url }, false)
       this.add('review.requested', `todo-${todo.id}`, [change.ref], this.actor(todo.author?.username), utc(todo.created_at, now), { change })
     }
+    await this.reviewEnds()
+  }
+
+  /** The merge or close of an MR that you review, so that its review unit closes. */
+  async reviewEnds(): Promise<void> {
+    const reviewing = `scope=all&reviewer_username=${enc(String(this.me.username))}&updated_after=${enc(sevenDaysAgo())}&per_page=100`
+    const merged: Json[] = await api(`merge_requests?${reviewing}&state=merged`, true)
+    for (const mr of merged.filter((m) => m.merged_at)) this.addMerged(mr, false, 'review-merged')
+    const closed: Json[] = await api(`merge_requests?${reviewing}&state=closed`, true)
+    for (const mr of closed) this.addClosed(mr, false, 'review-closed')
   }
 
   /** A stopped environment keeps its old deploys, so only available environments count as production. */
@@ -281,17 +305,14 @@ class Poll {
   }
 
   async delivery(): Promise<void> {
-    const since = new Date(Date.now() - SEVEN_DAYS_MS).toISOString()
-    const merged: Json[] = await api(`merge_requests?scope=assigned_to_me&state=merged&updated_after=${enc(since)}&per_page=100`, true)
+    const merged: Json[] = await api(`merge_requests?scope=assigned_to_me&state=merged&updated_after=${enc(sevenDaysAgo())}&per_page=100`, true)
     const deploys = new Map<number, Json | null>()
     const window = new Set<string>()
     const envs = this.o.prod_environments
     for (const mr of merged.filter((m) => m.merged_at)) {
       const change = changeOf(mr, true)
       window.add(change.ref)
-      const sha = [mr.merge_commit_sha, mr.squash_commit_sha, mr.sha].find((s) => s)
-      this.add('change.merged', `${change.ref}:merged`, [change.ref, `commit:${sha}`], this.actor(mr.merged_by?.username), utc(mr.merged_at, now),
-        { change, sha, merged_at: utc(mr.merged_at, now) })
+      const sha = this.addMerged(mr, true, 'merged')
       if (this.cursor.deployed.includes(change.ref) || this.cursor.unavailable.includes(change.ref)) continue
       if (!deploys.has(mr.project_id)) deploys.set(mr.project_id, await this.latestProdDeploy(mr.project_id))
       const deploy = deploys.get(mr.project_id)

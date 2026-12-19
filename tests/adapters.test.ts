@@ -121,6 +121,28 @@ describe('Adapter contract tests', () => {
     assert.equal((found.find((s) => s.kind === 'review.submitted')!.data as { threads: number }).threads, 1)
   })
 
+  test('gitlab: a merged or closed MR that you review reports its end as not yours', async () => {
+    const reviewedMerged = { ...merged, iid: 21, web_url: 'https://code.example/my-group/app/-/merge_requests/21' }
+    const reviewedClosed = { ...mr, iid: 22, web_url: 'https://code.example/my-group/app/-/merge_requests/22', state: 'closed',
+      closed_at: '2026-12-07T19:00:00Z' }
+    const routes: Route[] = [
+      userRoute,
+      { match: 'action=review_requested', stdout: [] },
+      { match: 'reviewer_username=me.*state=merged', stdout: [reviewedMerged] },
+      { match: 'reviewer_username=me.*state=closed', stdout: [reviewedClosed] }
+    ]
+    const { answer, error } = await call('gitlab', 'glab', routes, gitlabPoll(null, ['review.requested']))
+    assert.equal(error, null)
+    const ends = (answer!.signals as Signal[]).map((s) => {
+      const c = (s.data as { change: { ref: string; mine: boolean } }).change
+      return [s.kind, c.ref, c.mine]
+    })
+    assert.deepEqual(ends, [
+      ['change.merged', 'change:code.example/my-group/app#21', false],
+      ['change.closed', 'change:code.example/my-group/app#22', false]
+    ])
+  })
+
   test('gitlab: the kinds of the request decide what it looks for', async () => {
     const none = await call('gitlab', 'glab', gitlabRoutes, gitlabPoll(null, ['alert.fired']))
     assert.deepEqual(none.answer!.signals, [])

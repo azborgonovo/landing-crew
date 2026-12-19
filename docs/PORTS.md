@@ -90,7 +90,7 @@ The adapter reads `kinds` to find what to look for:
 
 | Kinds | What it looks for |
 |---|---|
-| `review.requested` | Review requests. |
+| `review.requested` | Review requests, and the merge or close of each merge request that you review. |
 | `change.needs_rebase` | Merge requests that need a rebase. |
 | `ci.failed` | Failed pipelines. |
 | `review.submitted` or `review.bot_unmatched` | Reviews and threads. |
@@ -104,13 +104,13 @@ A `change` is `{ ref, url, repo, branch, title, mine, draft }`.
 | Kind | Data | When |
 |---|---|---|
 | `change.opened` | `change` | A merge request is assigned to you. |
-| `change.closed` | `change` | Your merge request closed with no merge. |
+| `change.closed` | `change` | Your merge request closed with no merge. With `review.requested`, a merge request that you review also closed with no merge, and its `change.mine` is false. |
 | `change.needs_rebase` | `change`, `sha`, `shared` | Your merge request needs a rebase. If other people pushed to the branch, `shared` is true. |
 | `ci.failed` | `change`, `pipeline`, `sha`, `failed_jobs`, `cause` | The latest pipeline failed. `cause` is `own`, `shared` (the target branch fails the same way), or `none`. |
 | `review.submitted` | `change`, `reason`, `threads` | A person or the bot left unresolved threads. |
 | `review.bot_unmatched` | `change` | The bot posted a review that the adapter cannot read. |
 | `review.requested` | `change` | Somebody requests your review. |
-| `change.merged` | `change`, `sha`, `merged_at` | Your merge request merged. |
+| `change.merged` | `change`, `sha`, `merged_at` | Your merge request merged. With `review.requested`, a merge request that you review also merged, and its `change.mine` is false. |
 | `deploy.succeeded` | `change`, `env`, `sha` | The environment `env` runs the merge commit. Delivery counts it only if `env` is in `codeHost.prodEnvironments`. |
 | `deploy.unavailable` | `change`, `env`, `reason` | The project has no deploy to the production environment. |
 

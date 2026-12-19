@@ -167,10 +167,17 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
         continue
       }
       if (info) {
-        // A change stays in its first unit, even when a later title names another work item.
-        const id = unitOfChange.get(info.ref) ?? unitIdForChange(info, config)
-        unitOfChange.set(info.ref, id)
-        const u = unit(id, info.mine ? 'author' : 'reviewer', e.at)
+        let u: Unit | undefined
+        // A change that is not yours belongs only to its review unit, so its end must not open a delivery unit.
+        if (!info.mine && (s.kind === 'change.merged' || s.kind === 'change.closed')) {
+          u = units.get(`review:${info.ref}`)
+          if (!u) continue
+        } else {
+          // A change stays in its first unit, even when a later title names another work item.
+          const id = unitOfChange.get(info.ref) ?? unitIdForChange(info, config)
+          unitOfChange.set(info.ref, id)
+          u = unit(id, info.mine ? 'author' : 'reviewer', e.at)
+        }
         u.signals.push(seen)
         const c = change(u, info)
         switch (s.kind) {
