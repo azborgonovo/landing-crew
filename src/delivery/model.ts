@@ -163,7 +163,9 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
         const reviewer = unit(`review:${info.ref}`, 'reviewer', e.at)
         reviewer.signals.push(seen)
         const c = change(reviewer, info)
-        c.open = !c.merged && !c.closed
+        // The source reports a request only on an open MR, so a request after a close means that the MR reopened.
+        c.closed = false
+        c.open = !c.merged
         continue
       }
       if (info) {

@@ -393,6 +393,17 @@ describe('Delivery behavior tests', () => {
     }
   })
 
+  test('a new review request after a close reopens the review unit and plans a review', () => {
+    const theirs = change({ n: 7, mine: false })
+    const events = [
+      recv('review.requested', { change: theirs }, { id: 'rr-1', received: at(0) }),
+      recv('change.closed', { change: theirs }, { received: at(1) }),
+      recv('review.requested', { change: theirs }, { id: 'rr-2', received: at(2) })
+    ]
+    assert.equal(stateOf(events, `review:${theirs.ref}`, at(3)).state, 'IN_REVIEW')
+    assert.deepEqual(kinds(plan(events, at(3))), ['review'])
+  })
+
   test('a merge of an MR that is not yours and has no review request makes no unit', () => {
     const theirs = change({ n: 7, mine: false })
     assert.deepEqual([...buildModel([merged(theirs, 1)], cfg).units.keys()], [])

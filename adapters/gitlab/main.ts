@@ -22,6 +22,7 @@ interface Cursor {
   threads_seen: string[]
   deployed: string[]
   unavailable: string[]
+  reviewing?: { ref: string; pid: number; iid: number }[]
 }
 
 type Json = Record<string, any>
@@ -272,13 +273,26 @@ class Poll {
 
   async reviewRequests(): Promise<void> {
     const todos: Json[] = await api('todos?action=review_requested&state=pending&type=MergeRequest', true)
+    const reviewing = new Map<string, { ref: string; pid: number; iid: number }>()
     for (const todo of todos) {
       const target = todo.target ?? {}
       if (target.state !== 'opened' || this.skipsDraft(target)) continue
       const change = changeOf({ ...target, web_url: todo.target_url }, false)
+      reviewing.set(change.ref, { ref: change.ref, pid: todo.project?.id, iid: target.iid })
       this.add('review.requested', `todo-${todo.id}`, [change.ref], this.actor(todo.author?.username), utc(todo.created_at, now), { change })
     }
+    await this.reviewsLeft(reviewing)
+    this.cursor.reviewing = [...reviewing.values()]
     await this.reviewEnds()
+  }
+
+  /** An MR can leave your review requests without you as its reviewer, so the reviewer query misses its end. */
+  async reviewsLeft(reviewing: Map<string, unknown>): Promise<void> {
+    for (const gone of (this.cursor.reviewing ?? []).filter((o) => !reviewing.has(o.ref))) {
+      const mr: Json = await api(`projects/${gone.pid}/merge_requests/${gone.iid}`)
+      if (mr.state === 'merged' && mr.merged_at) this.addMerged(mr, false, 'review-merged')
+      else if (mr.state === 'closed') this.addClosed(mr, false, `review-closed:${mr.closed_at}`)
+    }
   }
 
   /** The merge or close of an MR that you review, so that its review unit closes. */
@@ -287,7 +301,7 @@ class Poll {
     const merged: Json[] = await api(`merge_requests?${reviewing}&state=merged`, true)
     for (const mr of merged.filter((m) => m.merged_at)) this.addMerged(mr, false, 'review-merged')
     const closed: Json[] = await api(`merge_requests?${reviewing}&state=closed`, true)
-    for (const mr of closed) this.addClosed(mr, false, 'review-closed')
+    for (const mr of closed) this.addClosed(mr, false, `review-closed:${mr.closed_at}`)
   }
 
   /** A stopped environment keeps its old deploys, so only available environments count as production. */

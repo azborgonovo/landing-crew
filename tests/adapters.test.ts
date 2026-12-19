@@ -143,6 +143,24 @@ describe('Adapter contract tests', () => {
     ])
   })
 
+  test('gitlab: an MR that left your review requests reports its merge, even when you are no longer its reviewer', async () => {
+    const todo = { id: 31, project: { id: 7 }, author: { username: 'colleague' }, created_at: '2026-12-01T10:00:00Z',
+      target_url: 'https://code.example/my-group/app/-/merge_requests/30', target: { ...mr, iid: 30, state: 'opened' } }
+    const later = { ...merged, iid: 30, web_url: 'https://code.example/my-group/app/-/merge_requests/30' }
+    const routes = (todos: unknown[]): Route[] => [
+      userRoute,
+      { match: 'action=review_requested', stdout: todos },
+      { match: 'reviewer_username=me', stdout: [] },
+      { match: 'projects/7/merge_requests/30$', stdout: later }
+    ]
+    const first = await call('gitlab', 'glab', routes([todo]), gitlabPoll(null, ['review.requested']))
+    const second = await call('gitlab', 'glab', routes([]), gitlabPoll(first.answer!.cursor, ['review.requested']))
+    assert.equal(second.error, null)
+    const ends = (second.answer!.signals as Signal[]).map((s) => [s.kind, (s.data as { change: { ref: string; mine: boolean } }).change])
+    assert.deepEqual(ends.map(([kind, c]) => [kind, (c as { ref: string }).ref, (c as { mine: boolean }).mine]),
+      [['change.merged', 'change:code.example/my-group/app#30', false]])
+  })
+
   test('gitlab: the kinds of the request decide what it looks for', async () => {
     const none = await call('gitlab', 'glab', gitlabRoutes, gitlabPoll(null, ['alert.fired']))
     assert.deepEqual(none.answer!.signals, [])
