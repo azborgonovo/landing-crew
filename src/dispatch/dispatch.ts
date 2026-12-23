@@ -2,8 +2,8 @@
 // follows each open run until it closes.
 import { join } from 'node:path'
 import {
-  AdapterError, envelope, intentSkipped, isReport, minutes, ms, notice, utcDay, uuid,
-  type Envelope, type Instant, type Intent, type RunStarted, type SignalReceived, type Step, type StepMoment, type Verdict
+  AdapterError, envelope, intentSkipped, isReport, minutes, ms, notice, quietNow, utcDay, uuid,
+  type Envelope, type Instant, type Intent, type QuietHours, type RunStarted, type SignalReceived, type Step, type StepMoment, type Verdict
 } from '../core/index.ts'
 import type { RunPoll, RuntimePort } from '../ports/index.ts'
 import { fillTemplate, notifies } from '../steps/index.ts'
@@ -17,6 +17,8 @@ export interface DispatchConfig {
   releaseLockAfterMin: number
   jobTimeoutMin: number
   blockedNotifyMin: number
+  /** The times when the steps in `steps` of a window do not start. */
+  quietHours: QuietHours[]
   workdir: string
   runtimeName: string
   /** The folder of the report files of the runs. Without it, the spec of a run asks for no report. */
@@ -317,7 +319,7 @@ class Runs {
   async startNewRuns(): Promise<void> {
     const runtime = this.input.runtime
     const verdict = new Map(this.input.verdicts.map((v) => [v.intent_id, v]))
-    const acting = this.input.intents.filter((i) => verdict.get(i.id)?.level === 'auto')
+    const acting = this.input.intents.filter((i) => verdict.get(i.id)?.level === 'auto' && !this.isQuiet(i))
     const units = Map.groupBy(acting, (i) => i.unit)
 
     const open = new Map<string, OpenRun[]>()
@@ -391,6 +393,10 @@ class Runs {
       open.push(this.openRun(payload, false))
     }
     return true
+  }
+
+  private isQuiet(intent: Intent): boolean {
+    return quietNow(this.c.quietHours, intent.repo ?? '', this.now).some((w) => w.steps?.includes(intent.kind))
   }
 
   /** True when the step of the intent has a command and is below its daily limit. */

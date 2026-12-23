@@ -4,6 +4,7 @@ import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isObject } from '../core/index.ts'
 import { defaults, type Config } from './defaults.ts'
+import { causeWarnings, isPattern, patternErrors, quietErrors } from './environments.ts'
 import { STATES } from '../delivery/index.ts'
 import { hasPlaceholder, stateTrigger, stepErrors } from '../steps/index.ts'
 import { manifestWarnings } from './sources.ts'
@@ -79,11 +80,17 @@ export function goalWarnings(config: Config): string[] {
 }
 
 /** The problems that do not stop a tick, for `install --check`. */
-export const configWarnings = (config: Config): string[] => [...sourceWarnings(config), ...goalWarnings(config)]
+export const configWarnings = (config: Config): string[] => [
+  ...sourceWarnings(config), ...goalWarnings(config),
+  ...(configErrors(config).length ? [] : causeWarnings(config.codeHost.failurePatterns, config.steps))
+]
 
 /** The reasons why the configuration cannot work. Empty when it can. */
 export function configErrors(config: Config): string[] {
-  const errors: string[] = [...oldKeyErrors(config), ...stepErrors(config.steps)]
+  const errors: string[] = [
+    ...oldKeyErrors(config), ...stepErrors(config.steps),
+    ...patternErrors(config.codeHost.failurePatterns), ...quietErrors(config.quietHours, Object.keys(config.steps))
+  ]
   for (const [id, step] of Object.entries(stepObjects(config.steps))) {
     if (!step.run) continue
     // A prompt names what the session works on: the target with {url}, or a path such as {signal.data.url}.
@@ -91,11 +98,7 @@ export function configErrors(config: Config): string[] {
   }
   const marker = config.tracker.triageDoneMarker
   if (marker === '' || marker.includes('"')) errors.push('tracker.triageDoneMarker is empty or contains a double quote')
-  try {
-    new RegExp(config.tracker.keyPattern)
-  } catch {
-    errors.push('tracker.keyPattern is not a regular expression')
-  }
+  if (!isPattern(config.tracker.keyPattern)) errors.push('tracker.keyPattern is not a regular expression')
   // The runtime reads the end of every run, of any kind, with the model when no pattern is set.
   const usesModel = config.outcome.pattern === '' && !!config.adapters.runtime
   if (usesModel && !existsSync(codePath(config.outcome.promptFile))) {

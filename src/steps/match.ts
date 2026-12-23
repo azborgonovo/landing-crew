@@ -63,7 +63,8 @@ const operatorOf = (condition: unknown): Operator | null =>
 const patterns = new Map<string, RegExp>()
 const pattern = (source: string): RegExp => patterns.get(source) ?? patterns.set(source, new RegExp(source)).get(source)!
 
-function test(condition: unknown, value: unknown): boolean {
+/** True when the value meets the condition of a `where`. */
+export function meets(condition: unknown, value: unknown): boolean {
   if (value === undefined) return false
   const op = operatorOf(condition)
   if (!op) return isDeepStrictEqual(value, condition)
@@ -74,7 +75,7 @@ function test(condition: unknown, value: unknown): boolean {
 
 /** True when every condition holds. */
 export const holds = (where: Where, ctx: Context): boolean =>
-  Object.entries(where).every(([path, condition]) => test(condition, valueAt(path, ctx)))
+  Object.entries(where).every(([path, condition]) => meets(condition, valueAt(path, ctx)))
 
 /** The problems of the paths and the operators of a `where`. */
 export function whereErrors(where: unknown, key: string): string[] {

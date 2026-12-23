@@ -73,6 +73,95 @@ describe('Adapter contract tests', () => {
     assert.ok(!second.calls().some((c) => c.includes('/commits')))
   })
 
+  const failedJob = (id: number, name: string, fields: object = {}) => ({ id, name, allow_failure: false, failure_reason: 'script_failure', ...fields })
+  const trace = (id: number, line: string): Route =>
+    ({ match: `jobs/${id}/trace`, stdout: `2026-12-01T10:00:00.000000Z 01O $ migrate\n2026-12-01T10:00:01.000000Z 01E \u001b[31;1m${line}\u001b[0;m\n2026-12-01T10:00:02.000000Z 00O ERROR: Job failed\n` })
+  const ciRoutes = (jobs: object[], traces: Route[], targetJobs: object[] = []): Route[] => [
+    userRoute, ...traces,
+    { match: 'merge_requests\\?scope=assigned_to_me&state=opened', stdout: [mr] },
+    { match: 'merge_requests/12\\?', stdout: { ...mr, target_branch: 'main', head_pipeline: { id: 90, status: 'failed', sha: 'abc1234', updated_at: '2026-12-01T10:00:00Z' } } },
+    { match: 'pipelines/90/jobs', stdout: jobs },
+    { match: 'pipelines\\?ref=main', stdout: [{ id: 80 }] },
+    { match: 'pipelines/80/jobs', stdout: targetJobs }
+  ]
+  const failure_patterns = { outage: 'connection refused|timed out', clash: 'version conflict' }
+  const always = { from: '00:00', to: '24:00', timezone: 'UTC' }
+  const pollCi = async (routes: Route[], options: Record<string, unknown> = { failure_patterns }, since: unknown = null) => {
+    const { answer, calls, error } = await call('gitlab', 'glab', routes, gitlabPoll(since, ['ci.failed'], options))
+    assert.equal(error, null)
+    const failures = (answer!.signals as Signal[]).filter((s) => s.kind === 'ci.failed')
+    return { answer: answer!, failures, data: failures[0]?.data as { cause: string; detail?: string } | undefined, calls }
+  }
+
+  test('gitlab: a failure whose every failed job matches the pattern of one cause has that cause, and the matched line', async () => {
+    const routes = ciRoutes([failedJob(1, 'migrate'), failedJob(2, 'info')], [trace(1, 'db: connection refused'), trace(2, 'db: timed out')], [failedJob(3, 'migrate'), failedJob(4, 'info')])
+    const { answer, data } = await pollCi(routes)
+    assert.equal(data!.cause, 'outage')
+    assert.equal(data!.detail, 'db: connection refused')
+    assert.deepEqual(undeclared('gitlab', answer.signals as Signal[]), [])
+  })
+
+  test('gitlab: failed jobs that match different causes, no cause, or have no log keep the cause own or shared', async () => {
+    const jobs = [failedJob(1, 'migrate'), failedJob(2, 'test')]
+    const cause = async (second: Route, target: object[] = []) => (await pollCi(ciRoutes(jobs, [trace(1, 'timed out'), second], target))).data
+    assert.equal((await cause(trace(2, 'version conflict')))!.cause, 'own')
+    assert.equal((await cause(trace(2, 'expected 1, got 2')))!.cause, 'own')
+    assert.equal((await cause({ match: 'jobs/2/trace', code: 1, stderr: 'glab: 404 Not Found (HTTP 404)' }))!.cause, 'own')
+    const shared = await cause(trace(2, 'expected 1, got 2'), jobs)
+    assert.equal(shared!.cause, 'shared')
+    assert.equal(shared!.detail, undefined)
+  })
+
+  test('gitlab: a failure whose log cannot be read yet is reported by a later poll', async () => {
+    const jobs = [failedJob(1, 'migrate')]
+    const down = await pollCi(ciRoutes(jobs, [{ match: 'jobs/1/trace', code: 1, stderr: 'i/o timeout' }]))
+    assert.deepEqual(down.failures, [])
+    assert.equal((await pollCi(ciRoutes(jobs, [trace(1, 'timed out')]), undefined, down.answer.cursor)).data!.cause, 'outage')
+  })
+
+  test('gitlab: a pipeline with a named cause that fails again after a retry is reported again', async () => {
+    const first = await pollCi(ciRoutes([failedJob(1, 'migrate')], [trace(1, 'timed out')]))
+    assert.deepEqual((await pollCi(ciRoutes([failedJob(1, 'migrate')], [trace(1, 'timed out')]), undefined, first.answer.cursor)).failures, [])
+    const retried = ciRoutes([failedJob(5, 'migrate')], [trace(5, 'syntax error')])
+      .map((r) => (r.match.startsWith('merge_requests/12') ? { ...r, stdout: JSON.parse(JSON.stringify(r.stdout).replace('10:00:00Z', '11:00:00Z')) } : r))
+    const second = await pollCi(retried, undefined, first.answer.cursor)
+    assert.equal(second.data!.cause, 'own')
+    assert.notEqual(second.failures[0]!.id, first.failures[0]!.id)
+    assert.deepEqual((await pollCi(retried, undefined, second.answer.cursor)).failures, [])
+  })
+
+  test('gitlab: a held failure is reported when the windows no longer name its cause', async () => {
+    const routes = ciRoutes([failedJob(1, 'migrate')], [trace(1, 'timed out')])
+    const during = (causes: string[]) => ({ failure_patterns, quiet_hours: [{ ...always, causes }] })
+    const held = await pollCi(routes, during(['outage']))
+    assert.equal((await pollCi(routes, during(['clash']), held.answer.cursor)).failures.length, 1)
+  })
+
+  test('gitlab: without failure patterns, the adapter reads no log', async () => {
+    const { data, calls } = await pollCi(ciRoutes([failedJob(1, 'migrate')], [trace(1, 'timed out')]), {})
+    assert.deepEqual([data!.cause, data!.detail], ['own', undefined])
+    assert.ok(!calls().some((c) => c.includes('/trace')))
+  })
+
+  test('gitlab: quiet hours hold a failure with a listed cause until the window ends, and read its log once', async () => {
+    const routes = ciRoutes([failedJob(1, 'migrate')], [trace(1, 'timed out')])
+    const quiet = { failure_patterns, quiet_hours: [{ ...always, causes: ['outage'] }] }
+    const first = await pollCi(routes, quiet)
+    assert.deepEqual(first.failures, [])
+    const second = await pollCi(routes, quiet, first.answer.cursor)
+    assert.deepEqual(second.failures, [])
+    assert.ok(!second.calls().some((c) => c.includes('/trace')))
+    assert.equal((await pollCi(routes, { failure_patterns }, second.answer.cursor)).data!.cause, 'outage')
+  })
+
+  test('gitlab: quiet hours do not hold a failure with another cause, or one in another repository', async () => {
+    const routes = ciRoutes([failedJob(1, 'migrate')], [trace(1, 'timed out')])
+    const reported = async (window: object) => (await pollCi(routes, { failure_patterns, quiet_hours: [{ ...always, ...window }] })).failures.length
+    assert.equal(await reported({ causes: ['clash'] }), 1)
+    assert.equal(await reported({ causes: ['outage'], repos: ['code.example/my-group/other'] }), 1)
+    assert.equal(await reported({ causes: ['outage'], repos: ['code.example/my-group/app'] }), 0)
+  })
+
   const merged = { ...mr, iid: 13, web_url: 'https://code.example/my-group/app/-/merge_requests/13', state: 'merged',
     merged_at: '2026-12-07T18:00:00Z', merge_commit_sha: 'm13' }
   const deliveryRoutes: Route[] = [

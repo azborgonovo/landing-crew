@@ -9,6 +9,7 @@ const REF = /^[a-z][a-z0-9-]*:\S+$/
 type Check = (value: unknown, path: string, problems: string[]) => void
 
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 
 const str: Check = (v, p, out) => { if (typeof v !== 'string') out.push(`${p} must be a string`) }
 const nonEmpty: Check = (v, p, out) => { if (typeof v !== 'string' || v === '') out.push(`${p} must be a non-empty string`) }

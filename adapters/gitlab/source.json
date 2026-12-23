@@ -51,7 +51,11 @@
           "type": "array"
         },
         "cause": {
-          "title": "own, shared or none",
+          "title": "own, shared, none, or a cause of codeHost.failurePatterns",
+          "type": "string"
+        },
+        "detail": {
+          "title": "The log line that a failure pattern matched",
           "type": "string"
         }
       }

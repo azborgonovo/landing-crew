@@ -54,6 +54,7 @@ export const dispatchConfig = (over: Partial<DispatchConfig> = {}): DispatchConf
   releaseLockAfterMin: 1440,
   jobTimeoutMin: 90,
   blockedNotifyMin: 30,
+  quietHours: [],
   workdir: '/work/automations',
   runtimeName: 'fake',
   ...over

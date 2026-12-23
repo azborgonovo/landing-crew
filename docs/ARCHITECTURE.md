@@ -145,7 +145,7 @@ These are the triggers of the default steps. Each default step has its trigger i
 |---|---|
 | `review` | Somebody requests your review. |
 | `rebase` | Your merge request needs a rebase. The latest signal wins. |
-| `fix-ci` | The latest pipeline failed because of your change. A pending rebase replaces it. The `fix-ci-shared` step skips a failure that the target branch has too, and notifies you. The `fix-ci-none` step records a failure with no failed job in the code as skipped. |
+| `fix-ci` | The latest pipeline failed because of your change. A pending rebase replaces it. The `fix-ci-shared` step skips a failure that the target branch has too, and notifies you. The `fix-ci-none` step records a failure with no failed job in the code as skipped. A failure with a cause of `codeHost.failurePatterns` triggers only a step of your own. |
 | `address-comments` | A person or the review bot left unresolved threads. |
 | `review-bot-unmatched` | The review bot posted no note that starts with its summary marker. The step skips the signal, and notifies you. |
 | `triage` | The query finds a work item with no triage comment. |
@@ -196,6 +196,7 @@ Dispatch does not start a run in these conditions:
 
 - Your own uncommitted work or open agent is on the branch. The other merge requests of the unit still start.
 - The kind reached `steps.<kind>.autonomy.dailyLimit` for the merge request.
+- A window of `quietHours` names the step and holds the current time.
 - `maxRunning` runs are at work.
 - Another run started in the same repository in this tick.
 - The runtime adapter answered in an unknown shape. Starts stay off until `landing-crew repair-runtime`.

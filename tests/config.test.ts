@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { configErrors, configWarnings, loadConfig, signalKinds, sourceWarnings, toolPathFile, unitGoal, withToolPath, type Config } from '../src/config/index.ts'
 import type { Step } from '../src/core/index.ts'
 import { buildEngine } from '../src/wiring/index.ts'
-import { tempDir } from './helpers.ts'
+import { plan } from '../src/steps/index.ts'
+import { at, change, deliveryConfig, recv, tempDir } from './helpers.ts'
 
 const withLocal = (local: unknown) => {
   const dir = tempDir()
@@ -324,6 +325,58 @@ describe('Source unit tests', () => {
     for (const goal of ['IN_REVIEW', 'DEPLOYED', 'VERIFIED', 'CLOSED']) {
       assert.deepEqual(configWarnings(withLocal({ delivery: { goal }, steps: { release: { enabled: true }, close: { enabled: true } } }).config), [], goal)
     }
+  })
+
+  test('a wrong failure pattern or quiet window is a configuration error, and the defaults have none', () => {
+    const errors = (local: unknown) => configErrors(withLocal(local).config)
+    const patterns = (failurePatterns: unknown) => errors({ codeHost: { failurePatterns } })
+    const window = { from: '20:00', to: '07:00' }
+    assert.deepEqual(errors({}), [])
+    assert.deepEqual(patterns({ outage: 'timed out' }), [])
+    assert.deepEqual(errors({ quietHours: [window, { ...window, repos: ['gitlab.example/my-group/app'], days: ['mon'], timezone: 'Europe/Paris', steps: ['rebase'], causes: ['outage'] }] }), [])
+    assert.deepEqual([...patterns('x'), ...errors({ quietHours: {} })], ['codeHost.failurePatterns must be an object', 'quietHours must be a list'])
+    assert.deepEqual(patterns({ own: 'x', outage: '(', clash: '' }), [
+      'codeHost.failurePatterns.own is a cause that the code host already reports',
+      'codeHost.failurePatterns.outage is not a regular expression',
+      'codeHost.failurePatterns.clash is not a regular expression'
+    ])
+    assert.deepEqual(errors({ quietHours: ['x', { from: '24:00', to: '7:00', days: ['monday'], timezone: 'Mars/Base', repos: 'app', causes: [1], steps: ['rebse'] }, { from: '07:00', to: '07:00' }] }), [
+      'quietHours[0] must be an object',
+      'quietHours[1].from must be a time from 00:00 to 23:59',
+      'quietHours[1].to must be a time from 00:00 to 24:00',
+      'quietHours[1].timezone is not a time zone',
+      'quietHours[1].days must be a list of sun, mon, tue, wed, thu, fri, sat',
+      'quietHours[1].repos must be a list of names',
+      'quietHours[1].causes must be a list of names',
+      'quietHours[1].steps has rebse, which is not a step',
+      'quietHours[2].from and to must differ: a whole day is 00:00 to 24:00'
+    ])
+  })
+
+  test('the steps of the example file retry an outage, and only notify on a clash', () => {
+    const { config } = withLocal(JSON.parse(readFileSync(fileURLToPath(new URL('../landing-crew.local.example.json', import.meta.url)), 'utf8')))
+    assert.deepEqual([configErrors(config), configWarnings(config)], [[], []])
+    const c = change()
+    const planned = (cause: string) => {
+      const events = [recv('change.opened', { change: c }), recv('ci.failed', { change: c, pipeline: 9, failed_jobs: ['migrate'], cause, detail: 'the log line' }, { received: at(1) })]
+      const out = plan(events, at(2), { delivery: deliveryConfig(), steps: config.steps })
+      return { kinds: out.intents.map((i) => i.kind), notices: out.events.filter((e) => e.type === 'notice.requested').map((e) => (e.payload as { text: string }).text) }
+    }
+    assert.deepEqual(planned('outage'), { kinds: ['fix-ci-outage'], notices: [] })
+    assert.deepEqual(planned('clash'), { kinds: [], notices: [`${c.url}: a migration of another MR blocks the shared database: the log line`] })
+    assert.deepEqual(planned('own').kinds, ['fix-ci'])
+  })
+
+  test('a named cause that no enabled step takes gives a warning', () => {
+    const codeHost = { failurePatterns: { outage: 'timed out' } }
+    const step = { description: 'Mine.', on: { signal: 'ci.failed' }, where: { 'signal.data.cause': 'outage' }, target: 'change' }
+    const warnings = (steps: unknown) => configWarnings(withLocal({ codeHost, steps }).config)
+    const warning = 'codeHost.failurePatterns has the cause outage, which no enabled step takes, so its failures start nothing and notify nobody'
+    assert.deepEqual(warnings({}), [warning])
+    assert.deepEqual(warnings({ mine: step }), [])
+    assert.deepEqual(warnings({ mine: { ...step, enabled: false } }), [warning])
+    assert.deepEqual(warnings({ mine: { ...step, where: { 'signal.data.cause': { matches: '(' } } } }), [])
+    assert.deepEqual(configWarnings(withLocal({ codeHost: { failurePatterns: null } }).config), [])
   })
 
   test('a manifest that cannot be read gives a warning', () => {

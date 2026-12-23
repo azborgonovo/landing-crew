@@ -4,13 +4,37 @@
     "root": "~/code/my-group",
     "botUsername": "review-bot",
     "botSummaryMarker": "Review summary",
-    "prodEnvironments": ["production", "prod"]
+    "prodEnvironments": ["production", "prod"],
+    "failurePatterns": {
+      "outage": "Unable to obtain connection from database|Connection refused",
+      "clash": "applied migration not resolved locally"
+    }
   },
+  "quietHours": [
+    { "repos": ["gitlab.example/my-group/app"], "from": "20:00", "to": "07:00", "timezone": "Europe/Paris", "steps": ["rebase", "fix-ci-outage"], "causes": ["outage"] }
+  ],
   "tracker": {
     "triageQuery": "project = PROJ AND assignee = currentUser() AND statusCategory != Done"
   },
   "automationsWorktree": "~/code/my-group.automations",
   "steps": {
-    "verify": { "run": "" }
+    "verify": { "run": "" },
+    "rebase": { "autonomy": { "dailyLimit": 4 } },
+    "fix-ci-outage": {
+      "description": "When the pipeline of your open MR fails because an environment is down, retry it once.",
+      "on": { "signal": "ci.failed", "latest": true, "freshSinceRun": true, "supersededBy": ["rebase"] },
+      "where": { "target.mine": true, "target.open": true, "signal.data.cause": "outage", "signal.caused": { "in": [true, false] } },
+      "target": "change",
+      "run": "/fix-failing-pipeline {url}", "session": "chain", "order": 20,
+      "autonomy": { "start": "auto", "dailyLimit": 1 },
+      "show": { "text": "an environment is down: {signal.data.detail}", "notify": ["started", "finished", "failed"] }
+    },
+    "fix-ci-clash": {
+      "description": "When the pipeline of your open MR fails on a migration of another MR, notify you.",
+      "on": { "signal": "ci.failed", "latest": true, "freshSinceRun": true, "supersededBy": ["rebase"] },
+      "where": { "target.mine": true, "target.open": true, "signal.data.cause": "clash", "signal.caused": { "in": [true, false] } },
+      "target": "change",
+      "show": { "text": "a migration of another MR blocks the shared database: {signal.data.detail}", "notify": ["planned"] }
+    }
   }
 }

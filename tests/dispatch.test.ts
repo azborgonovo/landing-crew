@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { defaults } from '../src/config/index.ts'
-import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type StepMoment, type Verdict } from '../src/core/index.ts'
+import { AdapterError, envelope, quietNow, stableId, type Envelope, type Instant, type Intent, type QuietHours, type StepMoment, type Verdict } from '../src/core/index.ts'
 import { chain, dispatch, readLeases, runViews, specFor, type DispatchConfig } from '../src/dispatch/index.ts'
 import { at, change, dispatchConfig, FakeRuntime, leaseReleased, recv, runCloseRequested, runCompleted, runFinished, runStarted, stepsWith } from './helpers.ts'
 
@@ -72,6 +72,28 @@ describe('Dispatch unit tests', () => {
     const r = await run({ intents: [intent('fix-ci')], events: day, now: at(10) })
     assert.equal(r.runtime!.ops('start').length, 0)
     assert.ok(r.types.includes('intent.skipped'))
+  })
+
+  test('quiet hours hold the named steps, also for work that was planned before, and start the others', async () => {
+    const quietHours = [{ from: '20:00', to: '07:00', timezone: 'UTC', steps: ['rebase'], repos: [c.repo] }]
+    const specs = async (now: Instant, kinds: string[], windows: QuietHours[] = quietHours) =>
+      (await run({ intents: kinds.map((k) => intent(k)), now, config: { quietHours: windows } })).runtime!.ops('start').map((o) => (o.args[0] as { spec: string }).spec.split('\n')[0])
+    assert.deepEqual(await specs('2026-12-01T22:00:00.000Z', ['rebase']), [])
+    assert.deepEqual(await specs('2026-12-01T22:00:00.000Z', ['rebase', 'address-comments']), [`/address-pr-comments ${c.url}`])
+    assert.equal((await specs('2026-12-01T12:00:00.000Z', ['rebase'])).length, 1)
+    assert.equal((await specs('2026-12-01T22:00:00.000Z', ['rebase'], [{ ...quietHours[0]!, repos: ['gitlab.example/my-group/web'] }])).length, 1)
+  })
+
+  test('a quiet window over midnight belongs to the day it starts on, in its time zone', () => {
+    const night = { from: '20:00', to: '07:00', days: ['fri'], timezone: 'Europe/Paris' }
+    const quiet = (window: QuietHours, at: string) => quietNow([window], 'r', at).length === 1
+    assert.equal(quiet(night, '2026-12-04T18:59:00Z'), false)
+    assert.equal(quiet(night, '2026-12-04T19:00:00Z'), true)
+    assert.equal(quiet(night, '2026-12-05T05:59:00Z'), true)
+    assert.equal(quiet(night, '2026-12-05T06:00:00Z'), false)
+    assert.equal(quiet(night, '2026-12-04T05:00:00Z'), false)
+    const weekend = { from: '00:00', to: '24:00', days: ['sat', 'sun'], timezone: 'UTC' }
+    assert.deepEqual(['2026-12-04T23:59:00Z', '2026-12-05T00:00:00Z', '2026-12-06T23:59:00Z', '2026-12-07T00:00:00Z'].map((at) => quiet(weekend, at)), [false, true, true, false])
   })
 
   test('no_runtime_waits_ready', async () => {

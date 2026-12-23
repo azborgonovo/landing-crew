@@ -2,6 +2,7 @@
 // The GitLab adapter for the CodeHost and Deploys ports, through `glab`. It turns merge requests,
 // To-Do items, pipelines, discussions and deployments into neutral signals.
 import { exec, Failure, parseJsonStream, serve, utc } from '../shared/io.ts'
+import { quietNow, type QuietHours } from '../../src/core/index.ts'
 
 interface Scans { review: boolean; rebase: boolean; fix_ci: boolean; comments: boolean; delivery: boolean; open?: boolean }
 
@@ -13,12 +14,16 @@ interface Options {
   rebase_behind_min: number
   prod_environments: string[]
   include_drafts: boolean
+  failure_patterns?: Record<string, string>
+  quiet_hours?: QuietHours[]
 }
 
 interface Cursor {
   v: 2
   open: { ref: string; pid: number; iid: number }[]
   ci_seen: string[]
+  /** The failures that wait for the end of the quiet hours, with their cause. */
+  ci_held: Record<string, string>
   threads_seen: string[]
   deployed: string[]
   unavailable: string[]
@@ -57,6 +62,18 @@ async function api(path: string, paginate = false): Promise<any> {
   }
 }
 
+/** The start of a log line: the time and the stream that GitLab adds. */
+const LOG_PREFIX = /^\d{4}-\d\d-\d\dT[\d:.]+Z \d\d[EO][+ ]?/
+const ANSI = /\x1b\[[\d;]*[A-Za-z]/g
+const LOG_TAIL_LINES = 200
+
+/** The last lines of the log of a job. None when the job has no log, and null when a later poll can read it. */
+async function logTail(pid: number, job: number): Promise<string[] | null> {
+  const r = await exec('glab', ['api', `projects/${pid}/jobs/${job}/trace`], { timeoutMs: 60_000 })
+  if (r.code !== 0) return /\b4\d\d\b/.test(r.stderr) ? [] : null
+  return r.stdout.trimEnd().split('\n').slice(-LOG_TAIL_LINES).map((l) => l.replace(LOG_PREFIX, '').replace(ANSI, '').trim())
+}
+
 const enc = (s: string | number) => encodeURIComponent(String(s))
 
 function hostOf(url: string): string {
@@ -81,6 +98,8 @@ function changeOf(mr: Json, mine: boolean): Record<string, unknown> & { ref: str
   const repo = `${hostOf(url)}/${pathOf(url)}`
   return { ref: `change:${repo}#${mr.iid}`, url, repo, branch: String(mr.source_branch ?? ''), title: String(mr.title ?? ''), mine, draft: !!mr.draft }
 }
+
+const jobNames = (jobs: Json[]): string[] => [...new Set(jobs.map((j) => String(j.name)))].sort()
 
 class Poll {
   readonly o: Options
@@ -133,9 +152,35 @@ class Poll {
     return commits.some((c) => !mine.has(c.author_email) && !mine.has(c.author_name))
   }
 
-  async failedJobs(pid: number, pipeline: number, scriptOnly: boolean): Promise<string[]> {
+  async failedJobs(pid: number, pipeline: number): Promise<Json[]> {
     const jobs: Json[] = await api(`projects/${pid}/pipelines/${pipeline}/jobs?scope[]=failed&per_page=100`)
-    return [...new Set(jobs.filter((j) => !j.allow_failure && (!scriptOnly || j.failure_reason === 'script_failure')).map((j) => String(j.name)))].sort()
+    return jobs.filter((j) => !j.allow_failure)
+  }
+
+  /** The cause whose pattern matches the log of every job, with the first line that matches. `unread` when a log cannot be read yet. */
+  async namedCause(pid: number, jobs: Json[]): Promise<{ cause: string; detail: string } | null | 'unread'> {
+    if (!jobs.length) return null
+    let causes = Object.entries(this.o.failure_patterns ?? {}).map(([cause, pattern]) => ({ cause, regex: new RegExp(pattern), detail: '' }))
+    for (const job of jobs) {
+      if (!causes.length) return null
+      const log = await logTail(pid, job.id)
+      if (!log) return 'unread'
+      causes = causes.flatMap((c) => {
+        const line = log.find((l) => c.regex.test(l))
+        return line === undefined ? [] : [{ ...c, detail: c.detail || line.slice(0, 200) }]
+      })
+    }
+    return causes[0] ? { cause: causes[0].cause, detail: causes[0].detail } : null
+  }
+
+  /** `shared` when the latest finished pipeline of the target fails the same jobs, else `own`. */
+  async sharedOrOwn(pid: number, target: string, jobs: string[], targetFailures: Map<string, string[]>): Promise<string> {
+    const key = `${pid}:${target}`
+    if (!targetFailures.has(key)) {
+      const base: Json[] = await api(`projects/${pid}/pipelines?ref=${enc(target)}&scope=finished&per_page=1`)
+      targetFailures.set(key, base[0] ? jobNames(await this.failedJobs(pid, base[0].id)) : [])
+    }
+    return jobs.every((job) => targetFailures.get(key)!.includes(job)) ? 'shared' : 'own'
   }
 
   async assigned(): Promise<Json[]> {
@@ -196,24 +241,25 @@ class Poll {
       if (pipeline?.status !== 'failed') continue
       const change = changeOf(mr, true)
       const id = `${change.ref}:ci:${pipeline.id}`
-      if (this.cursor.ci_seen.includes(id)) continue
-      const failed = await this.failedJobs(mr.project_id, pipeline.id, true)
-      let cause = 'none'
-      if (failed.length) {
-        const target = String(detail.target_branch)
-        const key = `${mr.project_id}:${target}`
-        if (!targetFailures.has(key)) {
-          const base: Json[] = await api(`projects/${mr.project_id}/pipelines?ref=${enc(target)}&scope=finished&per_page=1`)
-          targetFailures.set(key, base[0] ? await this.failedJobs(mr.project_id, base[0].id, false) : [])
-        }
-        // A failure is shared when the latest finished pipeline of the target fails the same jobs.
-        const shared = failed.every((job) => targetFailures.get(key)!.includes(job))
-        cause = shared ? 'shared' : 'own'
+      // A retry of an environment failure runs in the same pipeline, so its result counts again.
+      const attempt = `${id}@${pipeline.updated_at}`
+      if (this.cursor.ci_seen.includes(id) || this.cursor.ci_seen.includes(attempt)) continue
+      const heldCauses = quietNow(this.o.quiet_hours ?? [], String(change.repo), now).flatMap((w) => w.causes ?? [])
+      if (heldCauses.includes(this.cursor.ci_held[id] ?? '')) continue
+      const jobs = (await this.failedJobs(mr.project_id, pipeline.id)).filter((j) => j.failure_reason === 'script_failure')
+      const failed = jobNames(jobs)
+      const named = await this.namedCause(mr.project_id, jobs)
+      if (named === 'unread') continue
+      const cause = !failed.length ? 'none' : named?.cause ?? await this.sharedOrOwn(mr.project_id, String(detail.target_branch), failed, targetFailures)
+      if (heldCauses.includes(cause)) {
+        this.cursor.ci_held[id] = cause
+        continue
       }
-      this.cursor.ci_seen.push(id)
-      this.add('ci.failed', id, [change.ref, `pipeline:${String(change.repo ?? '')}/${pipeline.id}`, `commit:${pipeline.sha}`],
+      const key = named ? attempt : id
+      this.cursor.ci_seen.push(key)
+      this.add('ci.failed', key, [change.ref, `pipeline:${String(change.repo ?? '')}/${pipeline.id}`, `commit:${pipeline.sha}`],
         this.actor(pipeline.user?.username), utc(pipeline.updated_at, now),
-        { change, pipeline: pipeline.id, sha: pipeline.sha, failed_jobs: failed, cause })
+        { change, pipeline: pipeline.id, sha: pipeline.sha, failed_jobs: failed, cause, ...(named ? { detail: named.detail } : {}) })
     }
   }
 
@@ -368,9 +414,9 @@ async function poll(options: Options, since: unknown, kinds: unknown): Promise<u
   const scan = scansOf(kinds.map(String))
   const old = since as Cursor | { v: number } | null
   // Version 1 checked one environment name, so its `unavailable` list can hold MRs that did deploy.
-  const cursor: Cursor = old?.v === 2 ? (old as Cursor)
-    : old?.v === 1 ? { ...(old as unknown as Cursor), v: 2, unavailable: [] }
-    : { v: 2, open: [], ci_seen: [], threads_seen: [], deployed: [], unavailable: [] }
+  const cursor: Cursor = old?.v === 2 ? { ...(old as Cursor), ci_held: (old as Cursor).ci_held ?? {} }
+    : old?.v === 1 ? { ...(old as unknown as Cursor), v: 2, ci_held: {}, unavailable: [] }
+    : { v: 2, open: [], ci_seen: [], ci_held: {}, threads_seen: [], deployed: [], unavailable: [] }
   const p = new Poll(options, cursor)
   p.me = await api('user')
   if (scan.open || scan.rebase || scan.fix_ci || scan.comments || scan.delivery) {
@@ -380,7 +426,9 @@ async function poll(options: Options, since: unknown, kinds: unknown): Promise<u
     if (scan.comments) await p.comments(mrs)
     // Keep only the keys of MRs that are still open, so the cursor does not grow without end.
     const open = cursor.open.map((o) => o.ref)
-    cursor.ci_seen = cursor.ci_seen.filter((k) => open.some((r) => k.startsWith(`${r}:`)))
+    const isOpen = (key: string) => open.some((r) => key.startsWith(`${r}:`))
+    cursor.ci_seen = cursor.ci_seen.filter(isOpen)
+    cursor.ci_held = Object.fromEntries(Object.entries(cursor.ci_held).filter(([key]) => isOpen(key)))
     cursor.threads_seen = cursor.threads_seen.slice(-2000)
   }
   if (scan.review) await p.reviewRequests()

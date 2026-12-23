@@ -1,12 +1,13 @@
 // The step evaluator: it plans the intents of the signal and state triggers of the steps, and
 // leaves the state of each unit to Delivery.
-import { isObject, type Envelope, type Instant, type Step } from '../core/index.ts'
+import { isObject, isStrings, type Envelope, type Instant, type Step } from '../core/index.ts'
 import { buildModel, EVIDENCE, planWithModel, UNIT_STATES, type DeliveryConfig, type Model, type Planned } from '../delivery/index.ts'
 import { isPath, whereErrors } from './match.ts'
 import { templatePaths } from './template.ts'
 import { stateTrigger, stepTriggers } from './trigger.ts'
 
 export { notifies, plansIntents, signalTrigger, stateTrigger, stepSignalKinds } from './trigger.ts'
+export { meets } from './match.ts'
 export { fillTemplate, hasPlaceholder } from './template.ts'
 
 export interface StepsConfig {
@@ -27,7 +28,6 @@ const SESSIONS = ['chain', 'alone', 'bare']
 const LEVELS = ['auto', 'ask']
 const MOMENTS: string[] = ['planned', 'started', 'needs_input', 'finished', 'failed']
 
-const isStrings = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string')
 /** A state trigger has no signal and no change target, so these paths never have a value there. */
 const notInState = (path: string): boolean => path.startsWith('signal.') || path.startsWith('target.')
 

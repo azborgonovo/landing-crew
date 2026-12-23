@@ -84,7 +84,7 @@ Each data field has a `title`, and a `type`: `string`, `number`, `boolean`, `obj
 
 ### CodeHost
 
-The adapter is `adapters/gitlab/main.ts`, with the manifest `adapters/gitlab/source.json`. Its options are `bot_username`, `bot_summary_marker`, `settle_min`, `review_min_threads`, `rebase_behind_min`, `prod_environments`, and `include_drafts`. Without `include_drafts`, the adapter reports no reviews, threads or review requests on draft merge requests.
+The adapter is `adapters/gitlab/main.ts`, with the manifest `adapters/gitlab/source.json`. Its options are `bot_username`, `bot_summary_marker`, `settle_min`, `review_min_threads`, `rebase_behind_min`, `prod_environments`, `include_drafts`, `failure_patterns`, and `quiet_hours`. `failure_patterns` comes from [`codeHost.failurePatterns`](CONFIGURATION.md#failures-of-a-shared-environment). `quiet_hours` comes from [`quietHours`](CONFIGURATION.md#quiet-hours), and the adapter uses only the `causes` of a window. Without `include_drafts`, the adapter reports no reviews, threads or review requests on draft merge requests.
 
 The adapter reads `kinds` to find what to look for:
 
@@ -106,7 +106,7 @@ A `change` is `{ ref, url, repo, branch, title, mine, draft }`.
 | `change.opened` | `change` | A merge request is assigned to you. |
 | `change.closed` | `change` | Your merge request closed with no merge. With `review.requested`, a merge request that you review also closed with no merge, and its `change.mine` is false. |
 | `change.needs_rebase` | `change`, `sha`, `shared` | Your merge request needs a rebase. If other people pushed to the branch, `shared` is true. |
-| `ci.failed` | `change`, `pipeline`, `sha`, `failed_jobs`, `cause` | The latest pipeline failed. `cause` is `own`, `shared` (the target branch fails the same way), or `none`. |
+| `ci.failed` | `change`, `pipeline`, `sha`, `failed_jobs`, `cause`, `detail` | The latest pipeline failed. `cause` is `own`, `shared` (the target branch fails the same way), `none`, or a cause of `failure_patterns`. Only a cause of `failure_patterns` has a `detail`, the log line that matched. |
 | `review.submitted` | `change`, `reason`, `threads` | A person or the bot left unresolved threads. |
 | `review.bot_unmatched` | `change` | The bot posted a review that the adapter cannot read. |
 | `review.requested` | `change` | Somebody requests your review. |

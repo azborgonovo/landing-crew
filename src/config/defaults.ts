@@ -1,6 +1,6 @@
 // The default configuration. landing-crew.local.json in the data folder replaces any of these
 // keys: objects merge key by key, and every other value replaces the default.
-import type { Source, Step } from '../core/index.ts'
+import type { QuietHours, Source, Step } from '../core/index.ts'
 
 export const defaults = {
   /**
@@ -158,6 +158,9 @@ export const defaults = {
   /** A decision card with no answer takes its default after this long. */
   decisionExpiryMin: 1440,
 
+  /** The times when the named steps do not start, and failures with the named causes are not reported. */
+  quietHours: [] as QuietHours[],
+
   /** The Orca worktree where sessions start. Skills create their own worktree for each MR. */
   automationsWorktree: '~/code/gitlab.automations',
 
@@ -177,7 +180,12 @@ export const defaults = {
     /** In a project that merges with merge commits, an MR this many commits behind gets a rebase. 0 turns it off. */
     rebaseBehindMin: 2,
     /** The environment names that count as production. A stopped environment does not count. */
-    prodEnvironments: ['production', 'prod']
+    prodEnvironments: ['production', 'prod'],
+    /**
+     * A regular expression for each cause that you name. When the log of every failed job matches it,
+     * the failure has that cause in place of own or shared. A step of your own acts on it.
+     */
+    failurePatterns: {} as Record<string, string>
   },
 
   tracker: {

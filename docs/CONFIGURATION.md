@@ -63,7 +63,7 @@ The engine reads these fields of a step:
 | `order` | The order of the steps in one shared session, from low to high. A step with no order comes last. |
 | `autonomy.start` | `auto` starts the session. `ask` opens a decision card, and the session starts only after you answer `run`. With no start, the step asks. |
 | `autonomy.askWhen` | Conditions, as in `where`. If they hold for the latest signal of an intent, the intent asks, even when `start` is `auto`. |
-| `autonomy.dailyLimit` | The most sessions of the step for one target in one UTC day. If it is not set, a default step has no daily limit, and a step of your own gets 3. |
+| `autonomy.dailyLimit` | The most sessions of the step for one target in one UTC day. At the limit, the step skips the signal and notifies you. The next signal can start it on the next day. For `rebase`, the next signal comes only after a push to the branch. If it is not set, a default step has no daily limit, and a step of your own gets 3. |
 | `show.text` | Why the step runs, as a template. The intent shows it as its reason. If it is not set, the reason is the `description`. |
 | `provides` | The evidence that a successful run of the step gives to the state machine: `verified`, `released`, or `announced`, in a list. [ARCHITECTURE.md](ARCHITECTURE.md#the-work-unit) says how each one moves a unit. |
 | `show.label` | The name of a run of the step, as a [template](#templates). The panel shows it in place of the step id. If it is not set, the name is the step id. |
@@ -334,6 +334,30 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 | `codeHost.includeDrafts` | `false` | If `true`, the reviews, the threads and the review requests on draft merge requests count. If `false`, they count only after the merge request is ready. |
 | `codeHost.rebaseBehindMin` | `2` | In a project that merges with merge commits, a merge request this many commits behind gets a rebase. `0` turns it off. A project with fast-forward merges gets a rebase at 1 commit. |
 | `codeHost.prodEnvironments` | `["production", "prod"]` | The names of the GitLab environments that count as production. Delivery ignores a deploy to any other environment. A list in `landing-crew.local.json` replaces this list. A stopped environment does not count. If more than one environment matches, the latest deploy counts. |
+| `codeHost.failurePatterns` | `{}` | Names a cause of a failed pipeline from its logs. See [Failures of a shared environment](#failures-of-a-shared-environment). |
+
+#### Failures of a shared environment
+
+Some failures come from an environment that all merge requests share, such as a development database that is off at night. A change to the code cannot fix them. `codeHost.failurePatterns` gives such a failure a cause of its own, so that `fix-ci` does not start for it.
+
+Each key is the name of a cause, and its value is a regular expression. You choose the name, but not `own`, `shared`, or `none`. The adapter reads the last 200 lines of the log of each failed job. If the log of every failed job has a line that matches the same expression, the `ci.failed` signal has that `cause`. If such a pipeline fails again after a retry, the adapter reports it again. The field `detail` holds the line that matched. If a job does not match, or has no log, the cause stays `own` or `shared`. If GitLab does not answer, the next poll tries again. With no patterns, the adapter reads no logs.
+
+No default step takes a cause that you name. Add a step of your own with the condition `"signal.data.cause": "<name>"`. `landing-crew install --check` shows a warning for a cause that no enabled step takes. `landing-crew.local.example.json` has one step that starts a session, and one step that only notifies you.
+
+### Quiet hours
+
+A rebase or a fix starts a pipeline. If the pipeline needs an environment that is off, the pipeline fails. `quietHours` is a list of windows that hold such work until the environment is on again. The default is `[]`.
+
+| Field | Meaning |
+|---|---|
+| `from`, `to` | The start and the end of the window, such as `20:00` and `07:00`. If `to` is before `from`, the window ends on the next day. A whole day is `00:00` to `24:00`. |
+| `days` | The days on which the window starts, such as `["sat", "sun"]`. If it is not set, the window starts each day. |
+| `timezone` | The time zone, such as `Europe/Paris`. If it is not set, it is the time zone of your machine. |
+| `repos` | The repositories, as in `target.repo`, such as `gitlab.example/my-group/app`. If it is not set, the window applies to all repositories. |
+| `steps` | The steps that start no session during the window, such as `["rebase"]`. Add each step that needs the environment. Their work stays planned, and starts after the window. |
+| `causes` | The causes of failed pipelines that wait, such as a cause of `codeHost.failurePatterns`. The first poll after the window reports a failure only if it is still the latest pipeline. |
+
+A session that is already open goes on during the window. A step that waits still replaces the steps that name it in `supersededBy`. For example, while a rebase waits, `fix-ci` does not start on the same merge request.
 
 ### Tracker
 
