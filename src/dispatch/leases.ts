@@ -24,7 +24,8 @@ export interface LeaseBook {
   runsByDay: Map<string, Map<string, number>>
   /** The URL of a run, or its unit → the start of the last run on it, in milliseconds. */
   lastRunAt: Map<string, number>
-  blocked: Map<string, { since: Instant; notified: boolean }>
+  /** The units that wait: for their open run, or else for your own work on the branch. */
+  blocked: Map<string, { since: Instant; notified: boolean; reason: string }>
   runtimeBroken: string | null
 }
 
@@ -72,8 +73,11 @@ export function readLeases(events: Envelope[]): LeaseBook {
       case 'run.stop_requested': if (lease) lease.stopRequested = true; break
       case 'run.close_requested': if (lease) lease.closeRequested = true; break
       case 'run.close_failed': if (lease) lease.closeFailed = true; break
-      case 'lease.released': book.open.delete(String(p.lease)); break
-      case 'intent.blocked': book.blocked.set(String(p.unit), { since: e.at, notified: false }); break
+      case 'lease.released':
+        book.open.delete(String(p.lease))
+        if (lease) book.blocked.delete(lease.started.unit)
+        break
+      case 'intent.blocked': book.blocked.set(String(p.unit), { since: e.at, notified: false, reason: String(p.reason ?? '') }); break
       case 'intent.blocked_notified': { const b = book.blocked.get(String(p.unit)); if (b) b.notified = true; break }
       case 'intent.unblocked': book.blocked.delete(String(p.unit)); break
       case 'runtime.broken': book.runtimeBroken = String(p.reason); break

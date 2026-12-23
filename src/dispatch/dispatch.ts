@@ -312,20 +312,26 @@ class Runs {
     const units = new Map<string, Intent[]>()
     for (const i of acting) units.set(i.unit, [...(units.get(i.unit) ?? []), i])
 
+    const openLeases = new Map([...this.book.open.values()].map((l) => [l.started.unit, l.started]))
     for (const unit of this.book.blocked.keys()) {
-      const stillBusy = (units.get(unit) ?? []).some((i) => i.refs.some((r) => busy.has(r)))
-      if (!stillBusy) this.out.push(envelope('intent.unblocked', this.now, [], { unit }))
+      const intents = units.get(unit) ?? []
+      const open = openLeases.get(unit)
+      const held = open ? this.heldBy(open, intents) !== null : intents.some((i) => i.refs.some((r) => busy.has(r)))
+      if (!held) this.out.push(envelope('intent.unblocked', this.now, [], { unit }))
     }
     if (!runtime || this.book.runtimeBroken) return
 
-    const openUnits = new Set([...this.book.open.values()].map((l) => l.started.unit))
     const startedRepos = new Set<string>()
     let running = this.working()
     const today = utcDay(this.now)
     const counts = this.book.runsByDay.get(today) ?? new Map<string, number>()
 
     for (const [unit, intents] of units) {
-      if (openUnits.has(unit)) continue
+      const open = openLeases.get(unit)
+      if (open) {
+        this.waitForSession(open, intents)
+        continue
+      }
       const busyRef = intents.flatMap((i) => i.refs).find((r) => busy.has(r))
       if (busyRef) {
         this.blocked(unit, intents[0]!.url ?? unit, busy.get(busyRef)!)
@@ -397,6 +403,21 @@ class Runs {
   private oldestFirst(intents: Intent[]): string[] {
     const last = (url: string) => this.book.lastRunAt.get(url) ?? 0
     return [...new Set(intents.map(targetOf))].sort((a, b) => last(a) - last(b))
+  }
+
+  /** Why the open run holds back the intents on the other URLs of its unit, or null when it holds none back. */
+  private heldBy(open: RunStarted, intents: Intent[]): string | null {
+    if (this.out.some((e) => e.type === 'lease.released' && (e.payload as { lease: string }).lease === open.lease)) return null
+    const url = targetOf(open)
+    const others = [...new Set(intents.filter((i) => runOf(i.kind, this.c)).map(targetOf))].filter((u) => u !== url)
+    return others.length ? `${others.join(' and ')} ${others.length > 1 ? 'wait' : 'waits'} for the open session on ${url}` : null
+  }
+
+  private waitForSession(open: RunStarted, intents: Intent[]): void {
+    const reason = this.heldBy(open, intents)
+    if (!reason || this.book.blocked.get(open.unit)?.reason === reason) return
+    this.out.push(envelope('intent.blocked', this.now, [], { unit: open.unit, reason, lease: open.lease }))
+    this.input.log(`Waiting to run: ${reason}`)
   }
 
   private blocked(unit: string, url: string, reason: string): void {

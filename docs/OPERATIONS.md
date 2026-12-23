@@ -82,6 +82,7 @@ To close the session of a completed run before `closeAfterIdleMin`, press the ch
 - A step that asks first and waits to start, with "Start" and "Skip".
 - A unit that is stuck at `MERGED`, or that regressed, with its state, its mark, and the time since it became stuck.
 - A unit that your own work holds back, with the reason, such as uncommitted changes on its branch.
+- A unit with a merge request that waits for the open session on another merge request of the same work item.
 - A paused unit, with "Resume".
 
 Each stuck unit has "Open MR" and "Open work item", for each one that it has. Orca asks you to allow a host on the first press.
@@ -140,5 +141,6 @@ If a rule list already exists in the file, add the rules to it.
 | A tick stops with "Stopped: ... in the configuration". | The configuration has an error. | Run `landing-crew install --check`, and fix `landing-crew.local.json`. |
 | A unit stays at `MERGED` with the mark `no production deploy`. | The project has no available environment named in `codeHost.prodEnvironments` with a deploy. | Add the name of the production environment of the project to `codeHost.prodEnvironments` in `landing-crew.local.json`, or ignore the unit. |
 | A verify run failed, you stopped it, or its session closed before it finished. The unit has the mark `verify failed`. | landing-crew plans one verify run for each deploy. | Run `landing-crew retry <unit>`. |
+| `status` says that a merge request waits for the open session on another one. | Both merge requests are in one unit, and a unit has one session at a time. | If the session waits for your review, run `landing-crew complete <session>`. It closes after `closeAfterIdleMin`. Else answer the session, or let it finish. |
 | A step does not start on a merge request. | Your own work or agent is on the branch, or the daily limit is reached. | Look under "Stuck units" in the panel, or run `landing-crew status --all`, and read `logs/landing-crew.log`. |
 | The panel shows "State unknown" on a session. | The last tick could not read the state of the session. `logs/landing-crew.log` gives the reason. | If the reason says that a tool is missing, run `landing-crew install` again. It saves the folder of each tool. |

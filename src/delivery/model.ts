@@ -52,6 +52,7 @@ export interface Change {
 
 export interface Run {
   lease: string
+  unit: string
   kinds: string[]
   at: Instant
   signals: string[]
@@ -93,7 +94,7 @@ export interface Model {
   digestDays: Set<string>
   /** The ids of the notifications that the log holds. */
   notices: Set<string>
-  /** The units that your own work on the branch holds back, with the reason and the time. */
+  /** The units that your own work on the branch or an open run holds back, with the reason and the time. */
   blockedUnits: Map<string, { reason: string; since: Instant }>
 }
 
@@ -221,7 +222,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
     switch (e.type) {
       case 'run.started': {
         const run: Run = {
-          lease: String(p.lease), kinds: p.kinds as string[], at: e.at, signals: p.signals as string[],
+          lease: String(p.lease), unit: String(p.unit), kinds: p.kinds as string[], at: e.at, signals: p.signals as string[],
           deferred: (p.deferred as string[] | undefined) ?? [], url: (p.url as string | null | undefined) ?? null, refs: e.refs,
           outcome: null, evidence: '', facts: null, finishedAt: null
         }
@@ -248,6 +249,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
           run.outcome = 'released'
           run.finishedAt = e.at
         }
+        if (run) blockedUnits.delete(run.unit)
         break
       }
       case 'intent.skipped':

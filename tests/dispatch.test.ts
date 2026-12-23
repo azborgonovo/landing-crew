@@ -136,6 +136,51 @@ describe('Dispatch unit tests', () => {
       assert.deepEqual([started.signals, started.deferred], [['a'], ['v', 'b', 't']])
     })
 
+    describe('while the session of one change is open', () => {
+      const reason = `${other.url} waits for the open session on ${c.url}`
+      const open = [runStarted('l1', unit, ['address-comments'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1), true)]
+      const runtime = new FakeRuntime()
+      runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+
+      test('the other change says once that it waits, and sends no notification', async () => {
+        const r = await run({ intents: [second('b')], events: open, runtime, now: at(5) })
+        assert.deepEqual(r.out.map((e) => [e.type, e.payload]), [['intent.blocked', { unit, reason, lease: 'l1' }]])
+        assert.deepEqual(r.logs, [`Waiting to run: ${reason}`])
+        const later = await run({ intents: [second('b')], events: [...open, ...r.out], runtime, now: at(60) })
+        assert.deepEqual([later.types, later.logs], [[], []])
+      })
+
+      test('new work on the same change, or a step that asks first, does not say that it waits', async () => {
+        const asks = second('b')
+        const r = await run({ intents: [first('a'), asks], verdicts: [...act([first('a')]), ...act([asks], 'ask')], events: open, runtime, now: at(5) })
+        assert.deepEqual(r.types, [])
+      })
+
+      test('the wait ends when the other change has no more work, or when the session closes', async () => {
+        const waiting = [...open, envelope('intent.blocked', at(5), [], { unit, reason, lease: 'l1' })]
+        assert.deepEqual((await run({ events: waiting, runtime, now: at(10) })).types, ['intent.unblocked'])
+        const released = leaseReleased('l1', at(9))
+        const r = await run({ intents: [second('b')], events: [...waiting, released], now: at(10) })
+        assert.deepEqual(urls(r.out), [other.url])
+        assert.equal(readLeases([...waiting, released]).blocked.size, 0)
+      })
+
+      test('a session that closes in this tick holds nothing back', async () => {
+        const closed = new FakeRuntime()
+        closed.polls.set('h-l1', { state: 'stopped' })
+        const r = await run({ intents: [second('b')], events: open, runtime: closed, now: at(5) })
+        assert.deepEqual(r.types, ['run.stopped', 'lease.released'])
+      })
+
+      test('your own work on the branch starts its own wait after the session closes', async () => {
+        const released = leaseReleased('l1', at(60))
+        const dirty = recv('workspace.dirty', { reason: 'uncommitted changes' }, { refs: [`branch:${other.repo}@${other.branch}`] })
+        const events = [...open, envelope('intent.blocked', at(5), [], { unit, reason, lease: 'l1' }), dirty, released]
+        const r = await run({ intents: [second('b')], events, now: at(60) })
+        assert.deepEqual(r.out.map((e) => [e.type, e.payload]), [['intent.blocked', { unit, reason: 'uncommitted changes' }]])
+      })
+    })
+
     test('a failed start on one change does not stop the other change', async () => {
       const runtime = new FakeRuntime()
       runtime.startErrors.set(c.url, new Error('no worktree'))

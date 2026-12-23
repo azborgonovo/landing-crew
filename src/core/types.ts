@@ -176,7 +176,7 @@ export interface UnitView {
   /** The name of the next step: the `show.label` of its intent, or its kind. Null when no intent is next. */
   label: string | null
   stuck_since: Instant | null
-  /** Your own work on the branch holds the next run back. */
+  /** Your own work on the branch, or an open run on another change of the unit, holds the next run back. */
   blocked: { reason: string; since: Instant } | null
   paused: boolean
   mark: string | null

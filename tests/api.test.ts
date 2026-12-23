@@ -3,10 +3,10 @@ import { describe, test } from 'node:test'
 import { callApi, CALLS } from '../src/api/index.ts'
 import { judge } from '../src/autonomy/index.ts'
 import { defaults } from '../src/config/index.ts'
-import { checkCard, checkUnitView, envelope, stableId, type Envelope, type Intent } from '../src/core/index.ts'
+import { checkCard, checkUnitView, envelope, stableId, type Envelope, type Intent, type UnitView } from '../src/core/index.ts'
 import { Store } from '../src/store/index.ts'
 import { registerProjections } from '../src/wiring/index.ts'
-import { at, change, policy, recv, runFinished, runStarted, tempDir } from './helpers.ts'
+import { at, change, leaseReleased, policy, recv, runFinished, runStarted, tempDir } from './helpers.ts'
 
 const c = change()
 
@@ -123,6 +123,19 @@ describe('Engine API behavior tests', () => {
     const unit = units.find((u) => u.id === c.ref)!
     assert.deepEqual(unit.blocked, { reason: 'app has uncommitted changes', since: at(1) })
     assert.deepEqual(checkUnitView(unit), [])
+  })
+
+  test('a unit that waits for an open session is listed with the reason until the session closes', async () => {
+    const waiting = [recv('change.opened', { change: c }), runStarted('l1', c.ref, ['address-comments'], [], { url: c.url }),
+      envelope('intent.blocked', at(1), [], { unit: c.ref, reason: 'it waits for the open session', lease: 'l1' })]
+    const blocked = async (events: Envelope[]) => {
+      const units = (await callApi(await storeWith(events), 'status') as unknown as { units: UnitView[] }).units
+      const unit = units.find((u) => u.id === c.ref)!
+      assert.deepEqual(checkUnitView(unit), [])
+      return unit.blocked
+    }
+    assert.deepEqual(await blocked(waiting), { reason: 'it waits for the open session', since: at(1) })
+    assert.equal(await blocked([...waiting, leaseReleased('l1', at(2))]), null)
   })
 
   test('retry records the unit only when it is in production', async () => {

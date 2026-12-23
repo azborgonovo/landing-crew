@@ -185,6 +185,8 @@ Dispatch takes a lease on a unit for each run. A unit has one lease at a time. E
 - The URL whose last run started the longest ago goes first, and a URL with no run goes before it. So new work on one merge request cannot hold the other one back.
 - If the start for one URL fails, Dispatch tries the next URL of the unit in the same tick. It tries no other URL when the runtime is not available, or when it answers in an unknown shape.
 
+While a session is open, the other URLs of its unit wait, also when the session is finished and waits for your review. Dispatch then writes one `intent.blocked` event with the lease of that session, and one line in the log. `landing-crew status` shows the reason in the note of the unit. It writes them again only if the waiting URLs change. It sends no notification for this wait. The wait ends when the session closes, or when the other URLs have no more work.
+
 Dispatch adds one sentence to the spec of each run that is not `bare`. The sentence asks the agent to write a report to a file each time it stops, except when it waits for its own background work. The wiring puts the files in the folder `.landing-crew/reports/` of the work folder, and the name of each file is the lease of the run. The runtime reads the report, and the events of the run keep it. [PORTS.md](PORTS.md#agentruntime) gives the fields of a report.
 
 Dispatch does not start a run in these conditions:
