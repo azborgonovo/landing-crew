@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { isReport, type RunReport } from '../../src/core/index.ts'
+import { isObject, isReport, type RunReport } from '../../src/core/index.ts'
 import { exec, Failure, serve, stateDir } from '../shared/io.ts'
 
 interface Options {
@@ -289,9 +289,8 @@ const waitIdle = (handle: string): Promise<Json> =>
 const waitsOnTool = (t: Json) => ({ state: 'needs_input', question: { id: `wait:${hash(JSON.stringify(t.agentWait))}`, text: 'a tool waits for you' } })
 
 /** The state of a session that ended its turn. A reported question always wins. */
-async function idleState(handle: string, o: Options): Promise<unknown> {
+async function idleState(handle: string, o: Options, records = savedRecords(`terminal:${handle}`)): Promise<unknown> {
   const run = `terminal:${handle}`
-  const records = savedRecords(run)
   const workStarts = runningWork(records ?? [])
   const report = readReport(run, records ?? [], workStarts)
   if (report?.status === 'needs_input') return fromReport(run, report, records, o)
@@ -318,7 +317,13 @@ async function pollTerminal(handle: string, o: Options): Promise<unknown> {
   const wait = await waitIdle(handle)
   if (wait.ok !== false) return idleState(handle, o)
   switch (wait.error?.code) {
-    case 'timeout': return { state: 'working' }
+    // A redraw of the screen also counts as activity, so a question stays while the saved session shows no new turn.
+    // A finished session stays `working`, because the activity can be a reply that you type, and an idle one closes.
+    case 'timeout': {
+      const records = savedRecords(`terminal:${handle}`)
+      const state = turnEnded(records ?? []) ? await idleState(handle, o, records) : null
+      return isObject(state) && state.state === 'needs_input' ? state : { state: 'working' }
+    }
     case 'terminal_handle_stale': return forget(`terminal:${handle}`, { state: 'stopped' })
     default: return { state: 'unknown' }
   }
@@ -404,6 +409,10 @@ function savedRecords(handle: string): Json[] | null {
   }
   return records
 }
+
+/** True when Claude Code recorded the end of a turn, and neither you nor the agent wrote anything after it. */
+const turnEnded = (records: Json[]): boolean =>
+  records.findLast((r) => r.type === 'user' || r.type === 'assistant' || r.subtype === 'turn_duration')?.subtype === 'turn_duration'
 
 /** What the agent said in one record of its main thread, or null. */
 function agentText(record: Json): string | null {

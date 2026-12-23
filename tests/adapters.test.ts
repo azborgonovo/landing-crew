@@ -355,6 +355,20 @@ describe('AgentRuntime adapter contract tests', () => {
     assert.equal(answer!.state, 'done')
   })
 
+  test('a question stays when Orca sees activity in its terminal, and a finished session counts as working', async () => {
+    const turn = (...after: object[]) => [{ type: 'system', subtype: 'turn_duration' }, { type: 'system', subtype: 'away_summary' }, ...after]
+    const state = async (after: object[], said = 'Should I retry?', verdict = 'INPUT') => {
+      const dir = tempDir()
+      rememberRun(dir, 'terminal:t1', '/fix-failing-pipeline https://x')
+      savedSession(dir, 'own', '/fix-failing-pipeline https://x', { type: 'assistant', message: { content: [{ type: 'text', text: said }] } }, ...after)
+      return (await call('orca', 'orca,claude', [terminal({}), busy, screen([`⏺ ${said}`, ...footer]), ask(verdict)], pollBare, dir)).answer!.state
+    }
+    assert.equal(await state(turn()), 'needs_input')
+    assert.equal(await state(turn({ type: 'user', message: { content: 'yes' } })), 'working')
+    assert.equal(await state([]), 'working')
+    assert.equal(await state(turn(), 'I pushed the fix.', 'DONE'), 'working')
+  })
+
   const outcomeCalls = (calls: () => string[]) => calls().filter((c) => c.includes('Decide whether')).length
   const finished = ['⏺ I rebased the branch and pushed it.', '  Run git pull --rebase in your local clone.', ...footer]
 
