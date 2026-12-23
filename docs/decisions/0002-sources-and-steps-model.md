@@ -93,7 +93,7 @@ These rules are engine code, and the configuration cannot change them:
 
 - A baseline signal never triggers a step.
 - A signal that a run of landing-crew caused does not trigger a step, unless its `where` names `signal.caused`. Then that condition decides, as for any other path.
-- Each step uses a signal once. Two steps can match the same signal, and each one plans its own intent. They share the lease of the unit. If the `session` of each step allows it, they chain into one session.
+- Each step uses a signal once. Two steps can match the same signal, and each one plans its own intent. They share the lease of their target, as [0004](0004-one-session-per-change.md) describes. If the `session` of each step allows it, they chain into one session.
 - All pending signals of one step on one target fold into one intent.
 - The id of an intent comes from the step id, the unit and the signals. The ids of the default steps are the intent kinds of today. So the intent ids, the trust keys, the precedents and the daily limits stay the same, and the event log needs no migration.
 - A step with `run` must have `autonomy.class`. A step with no `start` proposes. A step of class 5 or more always proposes.

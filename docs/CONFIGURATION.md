@@ -57,7 +57,7 @@ The engine reads these fields of a step:
 | `enabled` | `false` turns the step off. The default is `true`. |
 | `on` | The trigger. A [signal trigger](#signal-triggers) is `{ "signal": <kind or list of kinds> }`, with its modifiers. A [state trigger](#state-triggers) is `{ "state": <state>, "for": <minutes> }`. |
 | `where` | The conditions on the signal, the target, and the unit. All of them must hold. |
-| `target` | What the step acts on: `change`, `item`, or `unit`. The default is `unit`. The target gives `{url}`, the refs of the intent, and the lease. A state trigger acts on the `item` or the `unit`. |
+| `target` | What the step acts on: `change`, `item`, or `unit`. The default is `unit`. The target gives `{url}`, the refs of the intent, and the lease. A session on a `change` can run at the same time as a session on another change of the unit. A session on an `item` or a `unit` runs alone in its unit. A state trigger acts on the `item` or the `unit`. |
 | `run` | The prompt that starts the skill, as a [template](#templates). `{url}` is the URL of the merge request or work item. A prompt must hold `{url}` or another path. An empty prompt, or no prompt, starts no session. |
 | `session` | `chain`, `alone`, or `bare`. A `chain` step can share a session with other steps. An `alone` step never shares a session. A `bare` prompt is only a slash command, for a skill that starts only that way, and the session runs alone. |
 | `order` | The order of the steps in one shared session, from low to high. A step with no order comes last. |

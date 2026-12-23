@@ -1,6 +1,6 @@
 // Folds the event log into work units. A unit is one tracker item, one MR that names no item, or the
 // first ref of a signal that names neither.
-import { ms, type Envelope, type Instant, type RunReport, type Signal, type SignalReceived } from '../core/index.ts'
+import { foldWait, ms, type Envelope, type Instant, type RunReport, type Signal, type SignalReceived, type Wait } from '../core/index.ts'
 
 export interface DeliveryConfig {
   goal: string
@@ -95,7 +95,7 @@ export interface Model {
   /** The ids of the notifications that the log holds. */
   notices: Set<string>
   /** The units that your own work on the branch or an open run holds back, with the reason and the time. */
-  blockedUnits: Map<string, { reason: string; since: Instant }>
+  blockedUnits: Map<string, Wait>
 }
 
 const asChange = (data: Record<string, unknown> | undefined): ChangeInfo | null => {
@@ -123,7 +123,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
   }
   const digestDays = new Set<string>()
   const notices = new Set<string>()
-  const blockedUnits = new Map<string, { reason: string; since: Instant }>()
+  const blockedUnits: Model['blockedUnits'] = new Map()
   const runsByLease = new Map<string, Run>()
   const unitOfChange = new Map<string, string>()
   const isProd = (env: unknown): boolean => env === undefined || config.prodEnvironments.includes(String(env))
@@ -218,6 +218,7 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
       continue
     }
 
+    foldWait(blockedUnits, e)
     const p = e.payload as Record<string, unknown>
     switch (e.type) {
       case 'run.started': {
@@ -228,7 +229,6 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
         }
         runsByLease.set(run.lease, run)
         units.get(String(p.unit))?.runs.push(run)
-        blockedUnits.delete(String(p.unit))
         for (const kind of run.kinds) use(kind, run.signals)
         break
       }
@@ -249,7 +249,6 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
           run.outcome = 'released'
           run.finishedAt = e.at
         }
-        if (run) blockedUnits.delete(run.unit)
         break
       }
       case 'intent.skipped':
@@ -269,8 +268,6 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
       case 'unit.retried': { const u = units.get(String(p.unit)); if (u) u.retriedAt = e.at; break }
       case 'unit.stuck_digest': digestDays.add(String(p.day)); break
       case 'notice.requested': notices.add(e.id); break
-      case 'intent.blocked': blockedUnits.set(String(p.unit), { reason: String(p.reason ?? ''), since: e.at }); break
-      case 'intent.unblocked': blockedUnits.delete(String(p.unit)); break
     }
   }
   return { units, used, usedByAll, digestDays, notices, blockedUnits }

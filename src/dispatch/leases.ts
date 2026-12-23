@@ -1,5 +1,5 @@
-// The lease records, folded from the event log: one open lease per unit at most.
-import { maxTime, ms, utcDay, type Envelope, type Instant, type RunFinished, type RunNeedsInput, type RunReport, type RunStarted, type RunView } from '../core/index.ts'
+// The lease records, folded from the event log: one open lease per change of a unit, or one for the whole unit.
+import { foldWait, maxTime, ms, utcDay, type Envelope, type Instant, type RunFinished, type RunNeedsInput, type RunReport, type RunStarted, type RunView, type Wait } from '../core/index.ts'
 
 export interface Lease {
   started: RunStarted
@@ -24,8 +24,7 @@ export interface LeaseBook {
   runsByDay: Map<string, Map<string, number>>
   /** The URL of a run, or its unit → the start of the last run on it, in milliseconds. */
   lastRunAt: Map<string, number>
-  /** The units that wait: for their open run, or else for your own work on the branch. */
-  blocked: Map<string, { since: Instant; notified: boolean; reason: string }>
+  blocked: Map<string, Wait>
   runtimeBroken: string | null
 }
 
@@ -35,6 +34,7 @@ export const targetOf = (x: { url: string | null; unit: string }): string => x.u
 export function readLeases(events: Envelope[]): LeaseBook {
   const book: LeaseBook = { open: new Map(), runsByDay: new Map(), lastRunAt: new Map(), blocked: new Map(), runtimeBroken: null }
   for (const e of events) {
+    foldWait(book.blocked, e)
     const p = e.payload as Record<string, unknown>
     const lease = book.open.get(String(p.lease))
     switch (e.type) {
@@ -52,7 +52,6 @@ export function readLeases(events: Envelope[]): LeaseBook {
         }
         book.runsByDay.set(day, counts)
         book.lastRunAt.set(targetOf(started), ms(e.at))
-        book.blocked.delete(started.unit)
         break
       }
       case 'run.needs_input': {
@@ -73,13 +72,7 @@ export function readLeases(events: Envelope[]): LeaseBook {
       case 'run.stop_requested': if (lease) lease.stopRequested = true; break
       case 'run.close_requested': if (lease) lease.closeRequested = true; break
       case 'run.close_failed': if (lease) lease.closeFailed = true; break
-      case 'lease.released':
-        book.open.delete(String(p.lease))
-        if (lease) book.blocked.delete(lease.started.unit)
-        break
-      case 'intent.blocked': book.blocked.set(String(p.unit), { since: e.at, notified: false, reason: String(p.reason ?? '') }); break
-      case 'intent.blocked_notified': { const b = book.blocked.get(String(p.unit)); if (b) b.notified = true; break }
-      case 'intent.unblocked': book.blocked.delete(String(p.unit)); break
+      case 'lease.released': book.open.delete(String(p.lease)); break
       case 'runtime.broken': book.runtimeBroken = String(p.reason); break
       case 'runtime.repaired': book.runtimeBroken = null; break
     }

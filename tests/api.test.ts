@@ -127,7 +127,7 @@ describe('Engine API behavior tests', () => {
 
   test('a unit that waits for an open session is listed with the reason until the session closes', async () => {
     const waiting = [recv('change.opened', { change: c }), runStarted('l1', c.ref, ['address-comments'], [], { url: c.url }),
-      envelope('intent.blocked', at(1), [], { unit: c.ref, reason: 'it waits for the open session', lease: 'l1' })]
+      envelope('intent.blocked', at(1), [], { unit: c.ref, reason: 'it waits for the open session', leases: ['l1'] })]
     const blocked = async (events: Envelope[]) => {
       const units = (await callApi(await storeWith(events), 'status') as unknown as { units: UnitView[] }).units
       const unit = units.find((u) => u.id === c.ref)!
@@ -136,6 +136,10 @@ describe('Engine API behavior tests', () => {
     }
     assert.deepEqual(await blocked(waiting), { reason: 'it waits for the open session', since: at(1) })
     assert.equal(await blocked([...waiting, leaseReleased('l1', at(2))]), null)
+    const both = envelope('intent.blocked', at(1), [], { unit: c.ref, reason: 'it waits for the open sessions', leases: ['l1', 'l2'] })
+    assert.deepEqual(await blocked([...waiting, both, leaseReleased('l1', at(2))]), { reason: 'it waits for the open sessions', since: at(1) })
+    const another = [runStarted('l2', c.ref, ['address-comments'], [], { url: change({ n: 2 }).url, at: at(1) }), leaseReleased('l2', at(2))]
+    assert.deepEqual(await blocked([...waiting, ...another]), { reason: 'it waits for the open session', since: at(1) })
   })
 
   test('retry records the unit only when it is in production', async () => {

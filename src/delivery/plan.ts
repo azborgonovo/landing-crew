@@ -233,6 +233,7 @@ export function projectUnits(model: Model, now: Instant, config: DeliveryConfig,
     const goal = u.role === 'signal' ? NO_STATE.state : goalFor(u, config)
     const done = rank(st.state) >= rank(goal) || st.state === 'ABANDONED'
     if (done && ms(now) - ms(u.lastActivity) > minutes(14 * 1440)) continue
+    const blocked = model.blockedUnits.get(u.id)
     const stuckMerged = st.state === 'MERGED' && !st.mark && st.since && ms(now) - ms(st.since) >= minutes(config.deployStuckMin)
     views.push({
       id: u.id,
@@ -246,7 +247,7 @@ export function projectUnits(model: Model, now: Instant, config: DeliveryConfig,
       next_intent: planned.next.get(u.id) ?? null,
       label: planned.labels.get(u.id) ?? null,
       stuck_since: stuckMerged || st.state === 'REGRESSED' ? st.since : null,
-      blocked: model.blockedUnits.get(u.id) ?? null,
+      blocked: blocked ? { reason: blocked.reason, since: blocked.since } : null,
       paused: u.paused,
       mark: st.mark
     })

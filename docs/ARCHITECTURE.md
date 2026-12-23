@@ -176,22 +176,25 @@ A run asks its questions in its own session, and you answer there. The engine ma
 
 ## Dispatch
 
-Dispatch takes a lease on a unit for each run. A unit has one lease at a time. Each run is one plain agent session, with the spec as its first prompt. Dispatch reads the step of each intent kind. The `run` of the step gives the spec. Dispatch fills `{url}` with the URL of the intent, and each other path with the value that the step evaluator found. A run can chain more than one kind in one session:
+Dispatch takes a lease for each run. A run of steps with the target `change` holds one merge request, so each merge request of a unit can have its own session at the same time. A run with a step of the target `item` or `unit` holds the whole unit, and runs alone. [0004](decisions/0004-one-session-per-change.md) gives the reasons. Each run is one plain agent session, with the spec as its first prompt. Dispatch reads the step of each intent kind. The `run` of the step gives the spec. Dispatch fills `{url}` with the URL of the intent, and each other path with the value that the step evaluator found. A run can chain more than one kind in one session:
 
 - The kinds run in the order of `steps.<kind>.order`, from low to high. A kind with no order comes last. The default order is rebase, fix-ci, address-comments, because a rebase starts a new pipeline.
 - A kind whose `session` is `alone` or `bare` runs alone. A review is `bare`, because its skill starts only from a bare slash command.
 - The chain stops at the first kind that must run alone. That kind waits for a later run.
-- A run takes the intents of one URL only. If a unit has intents on two merge requests, the second merge request waits until the first run releases the lease.
-- The URL whose last run started the longest ago goes first, and a URL with no run goes before it. So new work on one merge request cannot hold the other one back.
+- A run takes the intents of one URL only. If a unit has intents on two merge requests, each one gets a run of its own.
+- If a unit has one merge request, a step on the whole unit can chain onto it. If it has more, that step gets a run of its own.
+- The URL whose last run started the longest ago goes first, and a URL with no run goes before it. So new work on one merge request cannot take each free slot from the other one.
 - If the start for one URL fails, Dispatch tries the next URL of the unit in the same tick. It tries no other URL when the runtime is not available, or when it answers in an unknown shape.
 
-While a session is open, the other URLs of its unit wait, also when the session is finished and waits for your review. Dispatch then writes one `intent.blocked` event with the lease of that session, and one line in the log. `landing-crew status` shows the reason in the note of the unit. It writes them again only if the waiting URLs change. It sends no notification for this wait. The wait ends when the session closes, or when the other URLs have no more work.
+A step on the whole unit waits while a session of the unit is open, also when the session is finished and waits for your review. The merge requests of the unit wait while a session on the whole unit is open. A waiting step on the whole unit does not hold new sessions on merge requests back.
+
+For such a wait, Dispatch writes one `intent.blocked` event with the leases of the open sessions, and one line in the log. `landing-crew status` shows the reason in the note of the unit. Dispatch writes them again only if the reason changes. It sends no notification for this wait. The start time of the wait stays the same while one session closes and another one is open. The wait ends when all the sessions close, or when the waiting URLs have no more work. New work on the merge request of an open session waits for that session without a message.
 
 Dispatch adds one sentence to the spec of each run that is not `bare`. The sentence asks the agent to write a report to a file each time it stops, except when it waits for its own background work. The wiring puts the files in the folder `.landing-crew/reports/` of the work folder, and the name of each file is the lease of the run. The runtime reads the report, and the events of the run keep it. [PORTS.md](PORTS.md#agentruntime) gives the fields of a report.
 
 Dispatch does not start a run in these conditions:
 
-- Your own uncommitted work or open agent is on the branch.
+- Your own uncommitted work or open agent is on the branch. The other merge requests of the unit still start.
 - The kind reached `steps.<kind>.autonomy.dailyLimit` for the merge request.
 - `maxRunning` runs are at work.
 - Another run started in the same repository in this tick.

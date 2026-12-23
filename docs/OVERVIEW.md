@@ -40,7 +40,7 @@ A clock runs `landing-crew tick` every 5 minutes. Each tick does the same work:
 4. It gives each step a verdict: start at once, or wait for your answer.
 5. It starts an agent session for each approved step, and follows the open sessions.
 
-A unit has at most one session at a time. A step set to ask waits for your answer. A step set to auto starts by itself. [The work unit](ARCHITECTURE.md#the-work-unit) and [One tick](ARCHITECTURE.md#one-tick) give the details.
+Each merge request of a unit has at most one session at a time. A step on the whole unit, such as `verify`, runs alone. A step set to ask waits for your answer. A step set to auto starts by itself. [The work unit](ARCHITECTURE.md#the-work-unit) and [One tick](ARCHITECTURE.md#one-tick) give the details.
 
 ## 2. The configuration file
 

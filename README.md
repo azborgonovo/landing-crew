@@ -74,7 +74,7 @@ flowchart LR
     R -->|finishes| F[Completed<br/>closes when idle]
 ```
 
-A work unit has at most one session at a time. [How landing-crew works](docs/OVERVIEW.md) explains the cycle on one page, and [The panel](docs/OPERATIONS.md#the-panel) tells what the panel shows.
+Each merge request of a work unit has at most one session at a time, and a step on the whole unit runs alone. [How landing-crew works](docs/OVERVIEW.md) explains the cycle on one page, and [The panel](docs/OPERATIONS.md#the-panel) tells what the panel shows.
 
 ### What it handles
 

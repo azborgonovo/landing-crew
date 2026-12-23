@@ -12,7 +12,7 @@ The documents of landing-crew use each of these words with one meaning only.
 | Event log | The file `state/events.jsonl`. The engine only adds lines to it, and finds all its state from it. |
 | Goal | The state of a work unit where landing-crew stops working on it. |
 | Intent | A plan to run one step on one target. Autonomy gives each intent a verdict. |
-| Lease | The hold of one run on one work unit. A unit has one lease at a time. |
+| Lease | The hold of one run on one merge request, or on a whole work unit. A lease on the whole unit excludes every other lease of the unit. |
 | Manifest | The `source.json` file that declares the signal kinds of a source and their data fields. |
 | Port | The contract between the engine and one kind of tool, such as a code host or a tracker. |
 | Run | One agent session that landing-crew started for one or more steps. |
