@@ -148,7 +148,7 @@ export const defaults = {
   /** Sessions at work at the same time. Sessions that wait for you do not count. */
   maxRunning: 3,
   /** A finished session stays open this long before it closes. */
-  closeAfterIdleMin: 30,
+  closeAfterIdleMin: 10,
   /** A session that waits for you, or a kept-open one, closes after this long without activity. 0 never closes it. */
   releaseLockAfterMin: 1440,
   /** A session that works longer than this sends one notification. */

@@ -443,6 +443,15 @@ describe('Dispatch contract tests', () => {
     assert.equal((late.out[0]!.payload as { reason: string }).reason, 'finished')
   })
 
+  test('with the default configuration, a finished run closes after 10 minutes', async () => {
+    const config = { closeAfterIdleMin: defaults.closeAfterIdleMin }
+    const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1))]
+    const runtime = new FakeRuntime()
+    runtime.polls.set('h-l1', { state: 'done', outcome: 'succeeded' })
+    assert.deepEqual((await run({ events, now: at(10), runtime, config })).types, [])
+    assert.deepEqual((await run({ events, now: at(11), runtime, config })).types, ['lease.released'])
+  })
+
   test('a completed run you close closes on the next tick, and saves its transcript', async () => {
     const events = [runStarted('l1', c.ref, ['rebase'], [], { url: c.url }), runFinished('l1', 'succeeded', '', at(1)), runCloseRequested('l1', at(2))]
     const runtime = new FakeRuntime()

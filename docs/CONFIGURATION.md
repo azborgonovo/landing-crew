@@ -314,7 +314,7 @@ On each poll, the engine also sends `kinds` to each source: the signal kinds tha
 | Key | Default | Meaning |
 |---|---|---|
 | `maxRunning` | `3` | The most sessions at work at the same time. A session that waits for you does not count. |
-| `closeAfterIdleMin` | `30` | A finished session closes after this many minutes. An idle agent session in the work folder that no run owns closes after this many minutes with no output. |
+| `closeAfterIdleMin` | `10` | A finished session closes after this many minutes. An idle agent session in the work folder that no run owns closes after this many minutes with no output. |
 | `releaseLockAfterMin` | `1440` | A session that waits for you, or a session that waits for your review, closes after this many minutes with no activity. `0` keeps it open. |
 | `jobTimeoutMin` | `90` | A session that works longer sends one notification. The time starts again when the session resumes after a question or a finish. The wait for its own background work counts as work. |
 | `blockedNotifyMin` | `30` | A step that waits this long for your own work on the branch sends one notification. |
