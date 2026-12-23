@@ -347,9 +347,11 @@ class Runs {
         }
         usable.push(intent)
       }
-      const kinds = chain([...new Set(usable.map((i) => i.kind))], this.c)
+      // The spec names one URL, so an intent on another change of the unit stays pending for a later run.
+      const sameUrl = usable.filter((i) => i.url === usable[0]!.url)
+      const kinds = chain([...new Set(sameUrl.map((i) => i.kind))], this.c)
       if (!kinds.length) continue
-      const chosen = usable.filter((i) => kinds.includes(i.kind))
+      const chosen = sameUrl.filter((i) => kinds.includes(i.kind))
       const repo = chosen[0]!.repo
       if (running >= this.c.maxRunning) break
       // Skills fetch into the clone while they set up their worktree, and parallel fetches collide.
