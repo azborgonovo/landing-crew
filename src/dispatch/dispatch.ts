@@ -7,7 +7,7 @@ import {
 } from '../core/index.ts'
 import type { RunPoll, RuntimePort } from '../ports/index.ts'
 import { fillTemplate, notifies } from '../steps/index.ts'
-import { idleSince, readLeases, restingSince, waitsForInput, waitsForReview, type Lease, type LeaseBook } from './leases.ts'
+import { idleSince, readLeases, restingSince, targetOf, waitsForInput, waitsForReview, type Lease, type LeaseBook } from './leases.ts'
 
 export interface DispatchConfig {
   /** Each step gives the command, the session, the chain order, the daily limit and keepOpen of its kind. */
@@ -334,7 +334,7 @@ class Runs {
       const usable: Intent[] = []
       for (const intent of intents) {
         const limit = this.c.steps[intent.kind]?.autonomy?.dailyLimit
-        const used = counts.get(`${intent.kind}|${intent.url ?? unit}`) ?? 0
+        const used = counts.get(`${intent.kind}|${targetOf(intent)}`) ?? 0
         if (limit !== undefined && used >= limit) {
           this.out.push(intentSkipped(intent, `it reached ${limit} runs today`, this.now))
           this.input.log(`Skipped ${intent.kind} for ${intent.url}: it reached ${limit} runs today`)
@@ -348,46 +348,53 @@ class Runs {
         usable.push(intent)
       }
       // The spec names one URL, so an intent on another change of the unit stays pending for a later run.
-      const sameUrl = usable.filter((i) => i.url === usable[0]!.url)
-      const kinds = chain([...new Set(sameUrl.map((i) => i.kind))], this.c)
-      if (!kinds.length) continue
-      const chosen = sameUrl.filter((i) => kinds.includes(i.kind))
-      const repo = chosen[0]!.repo
-      if (running >= this.c.maxRunning) break
-      // Skills fetch into the clone while they set up their worktree, and parallel fetches collide.
-      if (repo && startedRepos.has(repo)) continue
-      const url = chosen[0]!.url ?? unit
-      const lease = uuid()
-      // A bare session gets only its slash command, so its agent is not asked for a report.
-      const reportPath = this.c.reportDir && !(kinds.length === 1 && this.c.steps[kinds[0]!]?.session === 'bare')
-        ? join(this.c.reportDir, `${lease}.json`) : null
-      const command = specFor(kinds, url, this.c, chosen)
-      const spec = reportPath ? `${command}\n\n${reportRequest(reportPath)}` : command
-      let handle: string
-      try {
-        handle = (await runtime.start({ spec, workdir: this.c.workdir, title: `${kinds.at(-1)} ${url}`, ...(reportPath ? { report_path: reportPath } : {}) })).handle
-      } catch (err) {
-        if (err instanceof AdapterError && err.kind === 'invalid') {
-          this.broken(`the start for ${url} gave no handle: ${err.message}`)
-          return
+      for (const url of this.oldestFirst(usable)) {
+        const sameUrl = usable.filter((i) => targetOf(i) === url)
+        const kinds = chain([...new Set(sameUrl.map((i) => i.kind))], this.c)
+        const chosen = sameUrl.filter((i) => kinds.includes(i.kind))
+        const repo = chosen[0]!.repo
+        if (running >= this.c.maxRunning) return
+        // Skills fetch into the clone while they set up their worktree, and parallel fetches collide.
+        if (repo && startedRepos.has(repo)) continue
+        const lease = uuid()
+        // A bare session gets only its slash command, so its agent is not asked for a report.
+        const reportPath = this.c.reportDir && !(kinds.length === 1 && this.c.steps[kinds[0]!]?.session === 'bare')
+          ? join(this.c.reportDir, `${lease}.json`) : null
+        const command = specFor(kinds, url, this.c, chosen)
+        const spec = reportPath ? `${command}\n\n${reportRequest(reportPath)}` : command
+        let handle: string
+        try {
+          handle = (await runtime.start({ spec, workdir: this.c.workdir, title: `${kinds.at(-1)} ${url}`, ...(reportPath ? { report_path: reportPath } : {}) })).handle
+        } catch (err) {
+          if (err instanceof AdapterError && err.kind === 'invalid') {
+            this.broken(`the start for ${url} gave no handle: ${err.message}`)
+            return
+          }
+          this.input.log(`Start failed for ${url}, it stays ready: ${(err as Error).message}`)
+          if (err instanceof AdapterError && err.kind === 'unavailable') return
+          continue
         }
-        this.input.log(`Start failed for ${url}, it stays ready: ${(err as Error).message}`)
-        if (err instanceof AdapterError && err.kind === 'unavailable') return
-        continue
+        const payload: RunStarted = {
+          lease, unit, kinds, intents: chosen.map((i) => i.id), signals: chosen.flatMap((i) => i.signals),
+          repo, url, reason: chosen.map((i) => i.reason).filter(Boolean).join('; '), spec,
+          skills: Object.fromEntries(kinds.map((k) => [k, runOf(k, this.c)])), handle, runtime: this.c.runtimeName,
+          label: kinds.map((k) => chosen.find((i) => i.kind === k)?.label ?? k).join(' + ')
+        }
+        this.out.push(envelope('run.started', this.now, [...new Set([...chosen.flatMap((i) => i.refs), `lease:${lease}`])], payload))
+        this.input.log(`Started ${kinds.join(', ')} for ${url}`)
+        const tell = chosen.some((i) => kindNotifies(i.kind, 'started', this.c))
+        if (tell) this.say(`Claude ${kinds.at(-1)} started`, url)
+        running += 1
+        if (repo) startedRepos.add(repo)
+        break
       }
-      const payload: RunStarted = {
-        lease, unit, kinds, intents: chosen.map((i) => i.id), signals: chosen.flatMap((i) => i.signals),
-        repo, url, reason: chosen.map((i) => i.reason).filter(Boolean).join('; '), spec,
-        skills: Object.fromEntries(kinds.map((k) => [k, runOf(k, this.c)])), handle, runtime: this.c.runtimeName,
-        label: kinds.map((k) => chosen.find((i) => i.kind === k)?.label ?? k).join(' + ')
-      }
-      this.out.push(envelope('run.started', this.now, [...new Set([...chosen.flatMap((i) => i.refs), `lease:${lease}`])], payload))
-      this.input.log(`Started ${kinds.join(', ')} for ${url}`)
-      const tell = chosen.some((i) => kindNotifies(i.kind, 'started', this.c))
-      if (tell) this.say(`Claude ${kinds.at(-1)} started`, url)
-      running += 1
-      if (repo) startedRepos.add(repo)
     }
+  }
+
+  /** The URLs of the intents: a URL with no run first, then by the start of its last run. */
+  private oldestFirst(intents: Intent[]): string[] {
+    const last = (url: string) => this.book.lastRunAt.get(url) ?? 0
+    return [...new Set(intents.map(targetOf))].sort((a, b) => last(a) - last(b))
   }
 
   private blocked(unit: string, url: string, reason: string): void {

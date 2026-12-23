@@ -97,6 +97,9 @@ export function runStarted(lease: string, unit: string, kinds: string[], signals
 export const runFinished = (lease: string, outcome: 'succeeded' | 'failed', evidence = '', when: Instant = at(1), review = false): Envelope =>
   envelope('run.finished', when, [`lease:${lease}`], { lease, outcome, evidence, ...(review ? { review } : {}) })
 
+export const leaseReleased = (lease: string, when: Instant): Envelope =>
+  envelope('lease.released', when, [`lease:${lease}`], { lease, reason: 'finished' })
+
 export const runCompleted = (lease: string, when: Instant): Envelope => envelope('run.completed', when, [`lease:${lease}`], { lease })
 
 export const runCloseRequested = (lease: string, when: Instant): Envelope => envelope('run.close_requested', when, [`lease:${lease}`], { lease })
@@ -109,12 +112,14 @@ export class FakeRuntime implements RuntimePort {
   untracked: UntrackedSession[] = []
   sweepError: Error | null = null
   startError: Error | null = null
+  startErrors = new Map<string, Error>()
   pollError: Error | null = null
   private next = 0
 
   async start(spec: RunSpec): Promise<{ handle: string }> {
     this.calls.push({ op: 'start', args: [spec] })
     if (this.startError) throw this.startError
+    for (const [url, error] of this.startErrors) if (spec.title.endsWith(` ${url}`)) throw error
     return { handle: `h${++this.next}` }
   }
 

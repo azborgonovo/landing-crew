@@ -22,12 +22,17 @@ export interface LeaseBook {
   open: Map<string, Lease>
   /** UTC day → `kind|change` → runs started that day. */
   runsByDay: Map<string, Map<string, number>>
+  /** The URL of a run, or its unit → the start of the last run on it, in milliseconds. */
+  lastRunAt: Map<string, number>
   blocked: Map<string, { since: Instant; notified: boolean }>
   runtimeBroken: string | null
 }
 
+/** What an intent or a run works on: its URL, or its unit when it has none. */
+export const targetOf = (x: { url: string | null; unit: string }): string => x.url ?? x.unit
+
 export function readLeases(events: Envelope[]): LeaseBook {
-  const book: LeaseBook = { open: new Map(), runsByDay: new Map(), blocked: new Map(), runtimeBroken: null }
+  const book: LeaseBook = { open: new Map(), runsByDay: new Map(), lastRunAt: new Map(), blocked: new Map(), runtimeBroken: null }
   for (const e of events) {
     const p = e.payload as Record<string, unknown>
     const lease = book.open.get(String(p.lease))
@@ -41,10 +46,11 @@ export function readLeases(events: Envelope[]): LeaseBook {
         const day = utcDay(e.at)
         const counts = book.runsByDay.get(day) ?? new Map<string, number>()
         for (const kind of started.kinds) {
-          const key = `${kind}|${started.url ?? started.unit}`
+          const key = `${kind}|${targetOf(started)}`
           counts.set(key, (counts.get(key) ?? 0) + 1)
         }
         book.runsByDay.set(day, counts)
+        book.lastRunAt.set(targetOf(started), ms(e.at))
         book.blocked.delete(started.unit)
         break
       }

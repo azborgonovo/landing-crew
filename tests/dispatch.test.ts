@@ -4,7 +4,7 @@ import { describe, test } from 'node:test'
 import { defaults } from '../src/config/index.ts'
 import { AdapterError, envelope, stableId, type Envelope, type Instant, type Intent, type StepMoment, type Verdict } from '../src/core/index.ts'
 import { chain, dispatch, readLeases, runViews, specFor, type DispatchConfig } from '../src/dispatch/index.ts'
-import { at, change, dispatchConfig, FakeRuntime, recv, runCloseRequested, runCompleted, runFinished, runStarted, stepsWith } from './helpers.ts'
+import { at, change, dispatchConfig, FakeRuntime, leaseReleased, recv, runCloseRequested, runCompleted, runFinished, runStarted, stepsWith } from './helpers.ts'
 
 const c = change()
 
@@ -105,6 +105,35 @@ describe('Dispatch unit tests', () => {
     const next = await run({ intents: second, events: [...r.out, released], now: at(2) })
     const spec = (next.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec
     assert.equal(spec, `Run \`/fix-failing-pipeline ${other.url}\`, then run \`/address-pr-comments ${other.url}\`.`)
+  })
+
+  describe('two changes of one unit', () => {
+    const other = change({ repo: 'gitlab.example/my-group/web', n: 2 })
+    const unit = 'item:jira/PROJ-7'
+    const first = (id: string) => intent('address-comments', { unit, signals: [id] })
+    const second = (id: string) => intent('address-comments', { unit, signals: [id], repo: other.repo, url: other.url, refs: [other.ref, `branch:${other.repo}@${other.branch}`] })
+    const ended = (id: string, url: string, min: number) =>
+      [runStarted(id, unit, ['address-comments'], [], { url, at: at(min) }), leaseReleased(id, at(min + 1))]
+    const urls = (out: Envelope[]) => out.filter((e) => e.type === 'run.started').map((e) => (e.payload as { url: string }).url)
+
+    test('the change that never ran goes before a change with new work', async () => {
+      const r = await run({ intents: [first('a2'), second('b')], events: ended('l1', c.url, 0), now: at(5) })
+      assert.deepEqual(urls(r.out), [other.url])
+    })
+
+    test('the change whose last run is the oldest goes first', async () => {
+      const events = [...ended('l1', c.url, 0), ...ended('l2', other.url, 5), ...ended('l3', c.url, 10)]
+      const r = await run({ intents: [first('a3'), second('b2')], events, now: at(15) })
+      assert.deepEqual(urls(r.out), [other.url])
+    })
+
+    test('a failed start on one change does not stop the other change', async () => {
+      const runtime = new FakeRuntime()
+      runtime.startErrors.set(c.url, new Error('no worktree'))
+      const r = await run({ intents: [first('a'), second('b')], runtime })
+      assert.deepEqual(urls(r.out), [other.url])
+      assert.match(r.logs[0]!, new RegExp(`Start failed for ${c.url}, it stays ready: no worktree`))
+    })
   })
 
   test('a step of your own sorts into the chain by its order', async () => {
