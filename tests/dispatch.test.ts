@@ -90,6 +90,25 @@ describe('Dispatch unit tests', () => {
     assert.match(spec, /^Run `\/update-branch .*`, then run `\/fix-failing-pipeline .*`\./)
   })
 
+  test('a session takes the steps of one change, and the other change of the unit starts after it', async () => {
+    const other = change({ repo: 'gitlab.example/my-group/web', n: 2 })
+    const unit = 'item:jira/PROJ-7'
+    const onOther = { url: other.url, refs: [other.ref, `branch:${other.repo}@${other.branch}`] }
+    const first = [intent('address-comments', { unit, signals: ['a'] })]
+    const second = [intent('fix-ci', { unit, signals: ['b'], ...onOther }), intent('address-comments', { unit, signals: ['c'], ...onOther })]
+    const r = await run({ intents: [...first, ...second] })
+    const starts = r.runtime!.ops('start').map((s) => (s.args[0] as { spec: string }).spec)
+    assert.deepEqual(starts, [`/address-pr-comments ${c.url}`])
+    const started = r.out.find((e) => e.type === 'run.started')!
+    assert.deepEqual((started.payload as { signals: string[] }).signals, ['a'])
+    assert.ok(!started.refs.includes(other.ref))
+
+    const released = envelope('lease.released', at(1), [`lease:${lease(r.out)}`], { lease: lease(r.out), reason: 'finished' })
+    const next = await run({ intents: second, events: [...r.out, released], now: at(2) })
+    const spec = (next.runtime!.ops('start')[0]!.args[0] as { spec: string }).spec
+    assert.equal(spec, `Run \`/fix-failing-pipeline ${other.url}\`, then run \`/address-pr-comments ${other.url}\`.`)
+  })
+
   test('a step of your own sorts into the chain by its order', async () => {
     const steps = stepsWith({ 'my-step': { description: 'A step of my own.', run: '/my-step {url}', session: 'chain', order: 15 } })
     assert.deepEqual(chain(['address-comments', 'fix-ci', 'my-step', 'rebase'], dispatchConfig({ steps })), ['rebase', 'my-step', 'fix-ci', 'address-comments'])
