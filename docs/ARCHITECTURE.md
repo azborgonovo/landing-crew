@@ -157,7 +157,7 @@ These are the triggers of the default steps. Each default step has its trigger i
 
 An intent has a stable id that comes from its kind, its unit, and its signals. So a second tick plans the same intent with the same id, and Dispatch starts it once.
 
-A started run uses its signals for each kind of the run. A skipped intent uses its signals for its kind. A step that skips signals writes a `unit.trigger_skipped` event with its id in `step`. Another step can still use these signals. The id of the event comes from the unit and the signals. For a step of your own, it also comes from the step id, so two steps that skip the same signals write two events. A default step keeps the id of earlier versions, so an older log folds the same. An older skip event has no `step`, so it uses its signals for every step.
+A started run uses its signals for each kind of the run. It also records in `deferred` the signals of the other intents of the unit. The `freshSinceRun` modifier does not drop a deferred signal, so the signal stays pending until a run uses it or a step skips it. There is one exception. A step on a merge request drops a signal from before a run on that merge request, because that run can push. A skipped intent uses its signals for its kind. A step that skips signals writes a `unit.trigger_skipped` event with its id in `step`. Another step can still use these signals. The id of the event comes from the unit and the signals. For a step of your own, it also comes from the step id, so two steps that skip the same signals write two events. A default step keeps the id of earlier versions, so an older log folds the same. An older skip event has no `step`, so it uses its signals for every step.
 
 ## Autonomy
 

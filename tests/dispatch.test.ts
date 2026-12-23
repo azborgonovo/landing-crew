@@ -127,6 +127,15 @@ describe('Dispatch unit tests', () => {
       assert.deepEqual(urls(r.out), [other.url])
     })
 
+    test('a run names the signals of the unit that it defers, also those of a step that asks first', async () => {
+      const asks = intent('triage', { unit, signals: ['t'], url: 'https://tracker.example/browse/PROJ-7' })
+      const alone = intent('review', { unit, signals: ['v'] })
+      const intents = [first('a'), alone, second('b'), asks]
+      const r = await run({ intents, verdicts: [...act([first('a'), alone, second('b')]), ...act([asks], 'ask')] })
+      const started = r.out.find((e) => e.type === 'run.started')!.payload as { signals: string[]; deferred: string[] }
+      assert.deepEqual([started.signals, started.deferred], [['a'], ['v', 'b', 't']])
+    })
+
     test('a failed start on one change does not stop the other change', async () => {
       const runtime = new FakeRuntime()
       runtime.startErrors.set(c.url, new Error('no worktree'))

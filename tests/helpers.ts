@@ -85,12 +85,12 @@ export function recv(kind: string, data: Record<string, unknown>, options: {
 }
 
 export function runStarted(lease: string, unit: string, kinds: string[], signals: string[], options: {
-  at?: Instant; refs?: string[]; repo?: string | null; url?: string | null; handle?: string
+  at?: Instant; refs?: string[]; repo?: string | null; url?: string | null; handle?: string; deferred?: string[]
 } = {}): Envelope {
   return envelope('run.started', options.at ?? at(0), options.refs ?? [`lease:${lease}`], {
     lease, unit, kinds, intents: [], signals, repo: options.repo ?? null, url: options.url ?? null, reason: '', spec: '',
     skills: Object.fromEntries(kinds.map((k) => [k, defaults.steps[k]?.run ?? ''])), handle: options.handle ?? `h-${lease}`,
-    runtime: 'fake', report: true
+    runtime: 'fake', report: true, ...(options.deferred ? { deferred: options.deferred } : {})
   }, stableId('run', lease))
 }
 

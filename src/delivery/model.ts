@@ -55,6 +55,9 @@ export interface Run {
   kinds: string[]
   at: Instant
   signals: string[]
+  /** The signals of the unit that the run left for a later run. */
+  deferred: string[]
+  url: string | null
   refs: string[]
   outcome: string | null
   evidence: string
@@ -218,7 +221,8 @@ export function buildModel(events: Envelope[], config: DeliveryConfig): Model {
     switch (e.type) {
       case 'run.started': {
         const run: Run = {
-          lease: String(p.lease), kinds: p.kinds as string[], at: e.at, signals: p.signals as string[], refs: e.refs,
+          lease: String(p.lease), kinds: p.kinds as string[], at: e.at, signals: p.signals as string[],
+          deferred: (p.deferred as string[] | undefined) ?? [], url: (p.url as string | null | undefined) ?? null, refs: e.refs,
           outcome: null, evidence: '', facts: null, finishedAt: null
         }
         runsByLease.set(run.lease, run)

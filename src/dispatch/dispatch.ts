@@ -374,11 +374,13 @@ class Runs {
           if (err instanceof AdapterError && err.kind === 'unavailable') return
           continue
         }
+        const deferred = [...new Set(this.input.intents.filter((i) => i.unit === unit && !chosen.includes(i)).flatMap((i) => i.signals))]
         const payload: RunStarted = {
           lease, unit, kinds, intents: chosen.map((i) => i.id), signals: chosen.flatMap((i) => i.signals),
           repo, url, reason: chosen.map((i) => i.reason).filter(Boolean).join('; '), spec,
           skills: Object.fromEntries(kinds.map((k) => [k, runOf(k, this.c)])), handle, runtime: this.c.runtimeName,
-          label: kinds.map((k) => chosen.find((i) => i.kind === k)?.label ?? k).join(' + ')
+          label: kinds.map((k) => chosen.find((i) => i.kind === k)?.label ?? k).join(' + '),
+          ...(deferred.length ? { deferred } : {})
         }
         this.out.push(envelope('run.started', this.now, [...new Set([...chosen.flatMap((i) => i.refs), `lease:${lease}`])], payload))
         this.input.log(`Started ${kinds.join(', ')} for ${url}`)

@@ -1,9 +1,9 @@
 // The signal trigger of a step and its modifiers. A step folds its pending signals on one target
 // into one intent, or, with no run, records them as skipped.
-import { envelope, isObject, maxTime, minutes, ms, notice, stableId, type Envelope, type Instant, type Intent, type SignalTrigger, type StateTrigger, type Step, type StepMoment } from '../core/index.ts'
+import { envelope, isObject, minutes, ms, notice, stableId, type Envelope, type Instant, type Intent, type SignalTrigger, type StateTrigger, type Step, type StepMoment } from '../core/index.ts'
 import {
   isUsed, latest, makeIntent, pastGoal, skipEvent, stateEntries,
-  type Change, type DeliveryConfig, type Model, type Seen, type Triggers, type Unit, type UnitState
+  type Change, type DeliveryConfig, type Model, type Run, type Seen, type Triggers, type Unit, type UnitState
 } from '../delivery/index.ts'
 import { holds, valueAt, type Context } from './match.ts'
 import { asText, fillTemplate, templatePaths } from './template.ts'
@@ -55,8 +55,10 @@ function triggered(id: string, step: Step, on: SignalTrigger, u: Unit, st: UnitS
   let list = t.signals.filter((s) => kinds.includes(s.signal.kind))
   if (on.latest) list = list.length ? [latest(list)!] : []
   if (on.freshSinceRun) {
-    const lastRun = maxTime(u.runs.filter((r) => t.ref === null || r.refs.includes(t.ref)).map((r) => r.at))
-    if (lastRun) list = list.filter((s) => ms(s.received) > ms(lastRun))
+    const runs = u.runs.filter((r) => t.ref === null || r.refs.includes(t.ref))
+    // A run on the change itself can push, so a signal from before that push is out of date even when the run deferred it.
+    const waits = (r: Run, s: Seen) => r.deferred.includes(s.signal.id) && r.url !== t.change?.info.url
+    list = list.filter((s) => runs.every((r) => ms(s.received) > ms(r.at) || waits(r, s)))
   }
   const where = step.where ?? {}
   const allowsCaused = Object.hasOwn(where, 'signal.caused')

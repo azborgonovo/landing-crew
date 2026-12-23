@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { defaults, type Config } from '../src/config/index.ts'
-import type { Instant, Signal, SignalReceived } from '../src/core/index.ts'
+import type { Instant, Signal, SignalReceived, Step } from '../src/core/index.ts'
 import { SESSION_SCOPE_FILE, tick, type Engine } from '../src/loop/index.ts'
 import type { InputPort } from '../src/ports/index.ts'
 import { LAST_TICK } from '../src/store/index.ts'
@@ -15,7 +15,7 @@ import { at, change, FakeRuntime, tempDir } from './helpers.ts'
 const CLI = fileURLToPath(new URL('../bin/landing-crew', import.meta.url))
 const c = change()
 
-const config = (): Config => ({ ...structuredClone(defaults), adapters: {} })
+const config = (steps: Record<string, Step> = {}): Config => ({ ...structuredClone(defaults), adapters: {}, steps: { ...structuredClone(defaults.steps), ...steps } })
 
 const signal = (id: string, kind: string, data: Record<string, unknown>, when: Instant): Signal =>
   ({ id, source: 'test', kind, refs: [c.ref], actor: 'someone', at: when, data })
@@ -26,8 +26,8 @@ function script(batches: Signal[][]): InputPort {
   return { name: 'codeHost', poll: async () => ({ cursor: n, signals: batches[n++] ?? [] }) }
 }
 
-function engine(o: { inputs?: InputPort[]; runtime?: FakeRuntime | null; now?: () => Instant; dir?: string } = {}): Engine {
-  const e = buildEngine(config(), o.dir ?? tempDir())
+function engine(o: { inputs?: InputPort[]; runtime?: FakeRuntime | null; now?: () => Instant; dir?: string; steps?: Record<string, Step> } = {}): Engine {
+  const e = buildEngine(config(o.steps), o.dir ?? tempDir())
   return { ...e, inputs: o.inputs ?? [], runtime: o.runtime === undefined ? new FakeRuntime() : o.runtime, notify: null, now: o.now ?? (() => at(0)) }
 }
 
@@ -44,6 +44,31 @@ describe('Loop unit tests', () => {
     assert.equal(runtime.ops('start').length, 0)
     assert.deepEqual(JSON.parse(readFileSync(e.store.publishedPath(SESSION_SCOPE_FILE), 'utf8')), { workspaces: e.sessionScope })
     assert.equal(e.store.getMeta(LAST_TICK), at(0))
+  })
+
+  test('a signal of a unit step that waits behind a run on a merge request starts its step after that run', async () => {
+    const mr = change({ branch: 'PROJ-7-login' })
+    const item = { key: 'PROJ-7', url: 'https://tracker.example/browse/PROJ-7', title: 'Login' }
+    const runtime = new FakeRuntime()
+    let now = at(0)
+    const inputs = [script([[], [
+      signal('s1', 'change.opened', { change: mr }, at(1)),
+      { ...signal('s2', 'item.defined', { item, criteria: 1 }, at(1)), refs: ['item:jira/PROJ-7'] },
+      signal('s3', 'review.submitted', { change: mr, threads: 2 }, at(1)),
+      signal('s4', 'deploy.succeeded', { change: mr, env: 'staging', sha: 'd1' }, at(1))
+    ]])]
+    const smoke: Step = {
+      description: 'When a deploy to staging succeeds, run the smoke test.', on: { signal: 'deploy.succeeded', freshSinceRun: true },
+      where: { 'signal.data.env': 'staging' }, run: '/smoke-test {url}', session: 'alone', autonomy: { start: 'auto' }
+    }
+    const e = engine({ inputs, runtime, now: () => now, steps: { smoke } })
+    for (const min of [0, 5, 10, 15]) {
+      now = at(min)
+      if (min === 10) runtime.polls.set('h1', { state: 'stopped' })
+      await tick(e)
+    }
+    const specs = runtime.ops('start').map((s) => (s.args[0] as { spec: string }).spec.split('\n')[0])
+    assert.deepEqual(specs, [`/address-pr-comments ${mr.url}`, `/smoke-test ${item.url}`])
   })
 
   test('two_ticks_same_result', async () => {

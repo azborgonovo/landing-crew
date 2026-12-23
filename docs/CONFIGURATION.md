@@ -113,7 +113,7 @@ A signal trigger takes the signals of its kinds on each target. These modifiers 
 | Modifier | Meaning |
 |---|---|
 | `latest` | `true`: only the latest signal of the kinds on the target counts. |
-| `freshSinceRun` | `true`: a signal older than the last run on the target does not count. |
+| `freshSinceRun` | `true`: a signal older than the last run on the target does not count. A signal that this run left for a later run still counts, but not if the run worked on the same merge request as the step. |
 | `supersededBy` | A list of step ids. If one of these steps plans an intent on the same target, this step plans nothing. |
 | `latestDecides` | `true`: the conditions on the signal must hold for the latest pending signal only. Then all pending signals fold into one intent. If they do not hold, the step skips all pending signals with the reason `<step id>: the latest signal does not meet the conditions`. The conditions on the target and the unit must hold, else the step does nothing. |
 

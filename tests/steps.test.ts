@@ -237,6 +237,31 @@ describe('Steps behavior tests', () => {
       assert.equal(planWith([staging('d-1', 1), elsewhere], { smoke: fresh }).intents.length, 1)
     })
 
+    describe('freshSinceRun: a signal that a run deferred', () => {
+      const fresh = { ...smoke, on: { signal: 'deploy.succeeded', freshSinceRun: true } }
+      const onUnit: Step = { ...fresh, target: 'unit', where: { 'signal.data.env': 'staging' } }
+      const deferredBy = (url: string) => runStarted('l1', c.ref, ['other'], [], { at: at(5), refs: [c.ref], url, deferred: ['d-1'] })
+
+      test('stays pending on a change when the run worked on another URL', () => {
+        const out = planWith([staging('d-1', 1), deferredBy('https://tracker.example/browse/PROJ-7')], { smoke: fresh })
+        assert.deepEqual(out.intents.map((i) => i.signals), [['d-1']])
+      })
+
+      test('does not count on a change when the run worked on that change', () => {
+        assert.deepEqual(planWith([staging('d-1', 1), deferredBy(c.url)], { smoke: fresh }).intents, [])
+      })
+
+      test('stays pending on the unit when the run worked on the same URL', () => {
+        const out = planWith([staging('d-1', 1), deferredBy(c.url)], { smoke: onUnit })
+        assert.deepEqual(out.intents.map((i) => i.signals), [['d-1']])
+      })
+
+      test('does not count when a later run did not defer it', () => {
+        const later = runStarted('l2', c.ref, ['other'], [], { at: at(6), refs: [c.ref], url: c.url })
+        assert.deepEqual(planWith([staging('d-1', 1), deferredBy(c.url), later], { smoke: onUnit }).intents, [])
+      })
+    })
+
     describe('latestDecides: the latest pending signal decides for all pending signals', () => {
       const decides: Step = {
         description: 'When the latest deploy went to staging, smoke-test every pending deploy.',

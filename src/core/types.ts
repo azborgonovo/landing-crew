@@ -65,7 +65,7 @@ export interface SignalTrigger {
   signal: string | string[]
   /** Only the latest signal of the kind on the target counts. */
   latest?: boolean
-  /** A signal older than the last run on the target does not count. */
+  /** A signal older than the last run on the target does not count, unless that run deferred it. */
   freshSinceRun?: boolean
   /** A planned intent of one of these steps replaces this step on the same target. */
   supersededBy?: string[]
@@ -234,6 +234,8 @@ export interface RunStarted {
   runtime: string
   /** The name of the run. An older run has none, and its kinds name it. */
   label?: string
+  /** The signals of the other intents of the unit, which wait for a later run. */
+  deferred?: string[]
 }
 
 /** A link that backs what a run reports. */
