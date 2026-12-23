@@ -6,6 +6,7 @@ landing-crew is a delivery controller. A clock runs `landing-crew tick` every 5 
 
 - Run `npm run check` after each change. It runs the type check and the tests, and all must pass.
 - Add a test for each change in behavior. See `docs/CONTRIBUTING.md`.
+- This repository uses trunk-based development. Commit straight to `main` when `npm run check` passes. A branch and a pull request are optional.
 - A module in `src/` imports another module only through its `index.ts`. `tests/boundaries.test.ts` enforces this.
 - Keep every product call in an adapter in `adapters/`. The engine never names Orca, GitLab, Jira or macOS.
 - If you change a port contract, update its table in `docs/PORTS.md` and the shared contract tests.
